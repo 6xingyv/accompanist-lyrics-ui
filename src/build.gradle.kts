@@ -22,6 +22,8 @@ baselineProfile {
 }
 
 kotlin {
+    applyDefaultHierarchyTemplate()
+
     targets.all {
         compilations.all {
             compileTaskProvider.configure {
@@ -85,12 +87,13 @@ kotlin {
             }
         }
         commonTest.dependencies { implementation(kotlin("test")) }
+        val skiaMain by creating { dependsOn(commonMain.get()) }
         jvmMain {
-            kotlin.srcDir("src/skiaMain/kotlin")
+            dependsOn(skiaMain)
             dependencies { implementation(libs.icu4j) }
         }
         matching { it.name == "iosMain" }.configureEach {
-            kotlin.srcDir("src/skiaMain/kotlin")
+            dependsOn(skiaMain)
         }
         jvmTest.dependencies { implementation(compose.desktop.currentOs) }
         androidMain.dependencies {

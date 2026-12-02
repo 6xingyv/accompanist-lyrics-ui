@@ -1,0 +1,66 @@
+name: Build Apple library
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Maven version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build iOS and multiplatform publications
+        shell: bash
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
+          bash ./gradlew --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m' \
+            "-PreleaseVersion=$VERSION" -PciPackaging=true \
+            :src:publishIosArm64PublicationToCiRepository :src:publishKotlinMultiplatformPublicationToCiRepository
+      - name: Archive Maven publications
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import zipfile
+          from pathlib import Path
+
+          version = os.environ["VERSION"]
+          repository = Path("build/ci-maven")
+          group = repository / "com/mocharealm/accompanist"
+          root = group / "lyrics-ui" / version
+          ios = group / "lyrics-ui-iosarm64" / version
+          klib = ios / f"lyrics-ui-iosarm64-{version}.klib"
+          if not klib.is_file():
+              raise SystemExit(f"Missing iOS library: {klib}")
+
+          module = json.loads((root / f"lyrics-ui-{version}.module").read_text())
+          targets = {v.get("available-at", {}).get("module") for v in module["variants"]}
+          expected = {"lyrics-ui-iosarm64", "lyrics-ui-android", "lyrics-ui-jvm"}
+          if not expected.issubset(targets):
+              raise SystemExit(f"Missing variants in multiplatform metadata: {expected - targets}")
+
+          with zipfile.ZipFile(f"lyrics-ui-apple-{version}.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              for directory in (root, ios):
+                  for file in sorted(directory.iterdir()):
+                      archive.write(file, file.relative_to(repository))
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lyrics-ui-apple-${{ inputs.version }}
+          path: lyrics-ui-apple-${{ inputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 14
