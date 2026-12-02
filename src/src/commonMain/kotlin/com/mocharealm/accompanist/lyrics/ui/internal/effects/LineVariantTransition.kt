@@ -6,6 +6,7 @@ import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.constrainHeight
@@ -75,6 +76,7 @@ internal fun LyricsRevealProgress(
     origin: TransformOrigin = TransformOrigin.Center,
     content: @Composable () -> Unit,
 ) {
+    val shouldDraw = remember(progress) { derivedStateOf { progress() > 0f } }
     Box(
         Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints.copy(minHeight = 0))
@@ -90,6 +92,7 @@ internal fun LyricsRevealProgress(
                 scaleY = scaleX
                 alpha = revealAlpha(reveal)
             }
+            .drawWithContent { if (shouldDraw.value) drawContent() }
     ) {
         content()
     }

@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.FrameRecomposer
 import androidx.compose.ui.scene.CanvasLayersComposeScene
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.mocharealm.accompanist.lyrics.ui.internal.effects.lyricsEdgeFade
+import com.mocharealm.accompanist.lyrics.ui.internal.effects.lyricsViewportEffects
 import kotlin.math.abs
 import kotlin.test.*
 
@@ -51,19 +51,24 @@ class LyricsFadeTest {
         }
         try {
             scene.setContent {
-                Box(Modifier.fillMaxSize().graphicsLayer {
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }.lyricsEdgeFade(top, bottom, anchor).background(Color.White))
+                Box(Modifier.fillMaxSize()
+                    .lyricsViewportEffects(top, bottom, anchor, BlendMode.SrcOver)
+                    .background(Color.White))
             }
             check(100, 24f, 50f)
             bottom = LyricsFade.Fraction(0.2f)
             check(100, 24f, 20f)
+            top = LyricsFade.Fixed(80.dp)
+            check(100, 80f, 20f)
+            top = LyricsFade.ToAnchor(16.dp)
             scene.size = IntSize(100, 200)
             anchor = 80.dp
             check(200, 64f, 40f)
             anchor = 8.dp
+            check(200, 0f, 40f)
             bottom = LyricsFade.Fixed(0.dp)
             check(200, 0f, 0f)
+            assertSame(Modifier, Modifier.lyricsViewportEffects(top, bottom, anchor, BlendMode.SrcOver))
             top = LyricsFade.Fixed(400.dp)
             bottom = LyricsFade.Fraction(1f)
             check(200, 200f, 200f)

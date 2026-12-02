@@ -1,7 +1,5 @@
 package com.mocharealm.accompanist.lyrics.ui.composable.lyrics
 
-import com.mocharealm.accompanist.lyrics.ui.internal.effects.lyricsVisualLayer
-
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -14,19 +12,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.RenderEffect
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.dp
+import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsFocusBlurEffects
+import com.mocharealm.accompanist.lyrics.ui.internal.effects.lyricsVisualLayer
 import com.mocharealm.gaze.capsule.ContinuousRoundedRectangle
 import kotlin.math.roundToInt
-
-private val FocusBlurEffects =
-    Array<RenderEffect?>(65) { index ->
-        if (index == 0) null else BlurEffect(index.toFloat(), index.toFloat(), TileMode.Clamp)
-    }
 
 @Composable
 fun LyricsLineItem(
@@ -77,7 +69,7 @@ fun LyricsLineItem(
                     blurRadius()
                         .takeIf { it.isFinite() }
                         ?: 0f
-                renderEffect = FocusBlurEffects[radius.roundToInt().coerceIn(0, 64)]
+                renderEffect = LyricsFocusBlurEffects[radius.roundToInt().coerceIn(0, 64)]
             }
     ) {
         // Clip the ripple, never the lyrics that can draw beyond their animated layout height.

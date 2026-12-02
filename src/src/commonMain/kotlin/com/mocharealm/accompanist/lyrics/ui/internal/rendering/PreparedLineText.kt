@@ -33,8 +33,6 @@ private class BandRenderEnv(
     val playback: LyricsPlaybackState,
     val resources: LyricsRenderResources,
     val currentTimeProvider: () -> Int,
-    val color: Color,
-    val paints: RowPaints,
     val debug: Boolean,
     val rightAligned: Boolean,
     val lineWidth: Float,
@@ -55,21 +53,54 @@ internal fun PreparedLineText(
     showPhonetic: Boolean = true,
     showDebugRectangles: Boolean = false,
 ) {
-    val currentTime by rememberUpdatedState(currentTimeProvider)
+    val content: @Composable (Modifier) -> Unit = { lineModifier ->
+        PreparedLineContent(
+            prepared, playback, resources, currentTimeProvider, lineModifier, verticalPadding,
+            showTranslation, showPhonetic, showDebugRectangles,
+        )
+    }
+    if (prepared.source is KaraokeLine.AccompanimentKaraokeLine) {
+        LyricsReveal(
+            visible = playback.line(prepared).visible.value,
+            animateInitial = true,
+            origin = TransformOrigin(
+                if (prepared.rightAligned) 1f else 0f,
+                if (prepared.revealFromBottom) 1f else 0f,
+            ),
+        ) {
+            content(modifier.graphicsLayer { alpha = 0.6f })
+        }
+    } else {
+        content(modifier)
+    }
+}
+
+@Composable
+private fun PreparedLineContent(
+    prepared: PreparedLine,
+    playback: LyricsPlaybackState,
+    resources: LyricsRenderResources,
+    currentTimeProvider: () -> Int,
+    modifier: Modifier,
+    verticalPadding: Dp,
+    showTranslation: Boolean,
+    showPhonetic: Boolean,
+    showDebugRectangles: Boolean,
+) {
+    val currentTime = rememberUpdatedState(currentTimeProvider)
     val density = LocalDensity.current
     val activeColor = resources.color
-    val paints = remember(activeColor) { RowPaints(activeColor) }
     val transition = rememberLineVariantTransition(prepared, showPhonetic)
     val compact = prepared.compact
     val currentAligned = transition?.currentAligned ?: true
     val targetAligned = transition?.targetAligned ?: true
     val blending = transition != null && currentAligned != targetAligned
-    val alignedness: () -> Float =
-        transition?.let { { it.progress.value } } ?: { if (showPhonetic) 1f else 0f }
+    val alignedness = remember(transition) { { transition?.progress?.value ?: 1f } }
     val currentLine = if (currentAligned) prepared else compact ?: prepared
     val targetLine = if (targetAligned) prepared else compact ?: prepared
-    val alignedRaster = resources.rasterState(prepared)
-    val compactRaster = compact?.let { resources.rasterState(it) }
+    val alignedRaster = resources.rasterState(prepared).value
+    val compactRaster = compact?.let { resources.rasterState(it).value }
+    val alignedColorReady = alignedRaster?.matches(activeColor) == true
     DisposableEffect(resources, prepared, compact) {
         resources.retain(prepared)
         compact?.let(resources::retain)
@@ -78,224 +109,228 @@ internal fun PreparedLineText(
             compact?.let(resources::release)
         }
     }
-    LaunchedEffect(resources, currentLine, targetLine) {
-        resources.prepareRaster(currentLine)
-        if (targetLine !== currentLine) resources.prepareRaster(targetLine)
+    val currentRaster = if (currentAligned) alignedRaster else compactRaster
+    val targetRaster = if (targetAligned) alignedRaster else compactRaster
+    val colorIndependent =
+        currentRaster != null && currentRaster.bakedColor == null &&
+            targetRaster != null && targetRaster.bakedColor == null
+    val rasterColor = if (colorIndependent && activeColor != Color.Unspecified) Color.White
+        else activeColor
+    LaunchedEffect(resources, currentLine, targetLine, rasterColor) {
+        resources.prepareRaster(currentLine, rasterColor)
+        if (targetLine !== currentLine) resources.prepareRaster(targetLine, rasterColor)
     }
-    val env =
+    val env = remember(playback, resources, currentTime, showDebugRectangles, prepared, alignedness) {
         BandRenderEnv(
             playback = playback,
             resources = resources,
-            currentTimeProvider = currentTime,
-            color = activeColor,
-            paints = paints,
+            currentTimeProvider = { currentTime.value() },
             debug = showDebugRectangles,
             rightAligned = prepared.rightAligned,
             lineWidth = prepared.width,
             binding = prepared.binding,
             alignedness = alignedness,
         )
-    val accompanimentAlpha =
-        if (prepared.source is KaraokeLine.AccompanimentKaraokeLine) 0.6f else 1f
+    }
     // Prepared geometry already resolves reading direction into a physical edge.
     val alignment = if (prepared.rightAligned) AbsoluteAlignment.Right else AbsoluteAlignment.Left
-    LyricsReveal(
-        visible = playback.line(prepared).visible.value,
-        animateInitial = prepared.source is KaraokeLine.AccompanimentKaraokeLine,
-        origin =
-            if (prepared.source is KaraokeLine.AccompanimentKaraokeLine)
-                androidx.compose.ui.graphics.TransformOrigin(
-                    if (prepared.rightAligned) 1f else 0f,
-                    if (prepared.revealFromBottom) 1f else 0f,
-                )
-            else androidx.compose.ui.graphics.TransformOrigin.Center,
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(
+                vertical = verticalPadding,
+                horizontal =
+                    if (prepared.source is KaraokeLine.AccompanimentKaraokeLine) 0.dp else 16.dp,
+            ),
+        horizontalAlignment = alignment,
     ) {
+        for (line in prepared.before) PreparedLineText(
+            line,
+            playback = playback,
+            resources = resources,
+            currentTimeProvider = currentTimeProvider,
+            showTranslation = showTranslation,
+            showPhonetic = showPhonetic,
+            showDebugRectangles = showDebugRectangles,
+        )
+        // Separate draw scopes mean a ticking band cannot invalidate its static neighbours.
         Column(
-            modifier
-                .graphicsLayer { alpha = accompanimentAlpha }
-                .fillMaxWidth()
-                .padding(
-                    vertical = verticalPadding,
-                    horizontal =
-                        if (prepared.source is KaraokeLine.AccompanimentKaraokeLine) 0.dp else 16.dp,
-                ),
+            Modifier.fillMaxWidth(),
             horizontalAlignment = alignment,
         ) {
-            for (line in prepared.before) PreparedLineText(
-                line,
-                playback = playback,
-                resources = resources,
-                currentTimeProvider = currentTimeProvider,
-                showTranslation = showTranslation,
-                showPhonetic = showPhonetic,
-                showDebugRectangles = showDebugRectangles,
-            )
-            // Separate draw scopes mean a ticking band cannot invalidate its static neighbours.
-            Column(
-                Modifier.fillMaxWidth(),
-                horizontalAlignment = alignment,
-            ) {
-                val alignedRows = prepared.rows
-                val compactRows = compact?.rows.orEmpty()
-                val bandCount = maxOf(alignedRows.size, compactRows.size)
-                for (band in 0 until bandCount) {
-                    val alignedRow = alignedRows.getOrNull(band)
-                    val compactRow = compactRows.getOrNull(band)
-                    val alignedLayers = alignedRaster.value?.rows?.getOrNull(band)
-                    val compactLayers = compactRaster?.value?.rows?.getOrNull(band)
-                    val followingGap = alignedRows.getOrNull(band + 1)?.phoneticSpacingBefore ?: 0f
-                    when {
-                        // No compact geometry: captions own no width, so only they collapse.
-                        compact == null && alignedRow != null -> {
-                            BandText(
-                                env,
-                                alignedRow,
-                                null,
-                                alignedLayers,
-                                null,
-                                alignedRow.height - alignedRow.phoneticHeight,
-                                showAligned = true,
-                                showCompact = false,
-                                blending = false,
-                            )
-                            BandCaption(
-                                env,
-                                alignedRow,
-                                alignedLayers,
-                                showPhonetic,
-                                followingGap,
-                                alignment,
-                            )
-                        }
-                        // Both geometries keep this band: units that stay slide, units that move
-                        // between bands are painted by both copies with complementary reveal.
-                        alignedRow != null && compactRow != null -> {
-                            val alignedHeight = alignedRow.height - alignedRow.phoneticHeight
-                            val compactHeight = compactRow.height - compactRow.phoneticHeight
-                            BandText(
-                                env,
-                                alignedRow,
-                                compactRow,
-                                alignedLayers,
-                                compactLayers,
-                                if (blending) maxOf(alignedHeight, compactHeight)
-                                else if (currentAligned) alignedHeight else compactHeight,
-                                showAligned = currentAligned || blending,
-                                showCompact = !currentAligned || blending,
-                                blending = blending,
-                            )
-                            BandCaption(
-                                env,
-                                alignedRow,
-                                alignedLayers,
-                                showPhonetic,
-                                if (!blending && !currentAligned) 0f else followingGap,
-                                alignment,
-                            )
-                        }
-                        // A band only the aligned geometry has collapses with the caption spring.
-                        alignedRow != null ->
-                            LyricsRevealProgress(progress = alignedness) {
-                                Column(horizontalAlignment = alignment) {
-                                    BandText(
-                                        env,
-                                        alignedRow,
-                                        null,
-                                        alignedLayers,
-                                        null,
-                                        alignedRow.height - alignedRow.phoneticHeight,
-                                        showAligned = true,
-                                        showCompact = false,
-                                        blending = false,
-                                    )
-                                    BandCaption(
-                                        env,
-                                        alignedRow,
-                                        alignedLayers,
-                                        showPhonetic,
-                                        followingGap,
-                                        alignment,
-                                    )
-                                }
-                            }
-                        // A band only the compact geometry has grows while alignment returns.
-                        compactRow != null ->
-                            LyricsRevealProgress(progress = { 1f - alignedness() }) {
-                                Column(horizontalAlignment = alignment) {
-                                    BandText(
-                                        env,
-                                        null,
-                                        compactRow,
-                                        null,
-                                        compactLayers,
-                                        compactRow.height - compactRow.phoneticHeight,
-                                        showAligned = false,
-                                        showCompact = true,
-                                        blending = false,
-                                    )
-                                }
-                            }
+            val alignedRows = prepared.rows
+            val compactRows = compact?.rows.orEmpty()
+            val bandCount = maxOf(alignedRows.size, compactRows.size)
+            for (band in 0 until bandCount) {
+                val alignedRow = alignedRows.getOrNull(band)
+                val compactRow = compactRows.getOrNull(band)
+                val alignedLayers = alignedRaster?.rows?.getOrNull(band)
+                val compactLayers = compactRaster?.rows?.getOrNull(band)
+                val followingRow = alignedRows.getOrNull(band + 1)
+                val followingGap = followingRow?.phoneticSpacingBefore ?: 0f
+                when {
+                    // No compact geometry: captions own no width, so only they collapse.
+                    compact == null && alignedRow != null -> {
+                        BandText(
+                            env,
+                            alignedRow,
+                            null,
+                            alignedLayers,
+                            null,
+                            alignedRow.height - alignedRow.phoneticHeight,
+                            showAligned = true,
+                            showCompact = false,
+                            blending = false,
+                        )
+                        BandCaption(
+                            env,
+                            alignedRow,
+                            alignedLayers,
+                            showPhonetic,
+                            followingGap,
+                            alignment,
+                        )
                     }
+                    // Both geometries keep this band: units that stay slide, units that move
+                    // between bands are painted by both copies with complementary reveal.
+                    alignedRow != null && compactRow != null -> {
+                        val alignedHeight = alignedRow.height - alignedRow.phoneticHeight
+                        val compactHeight = compactRow.height - compactRow.phoneticHeight
+                        val binding = prepared.binding
+                        val alignedEnd = followingRow?.unitStart ?: binding?.unitCount
+                        val compactEnd = compactRows.getOrNull(band + 1)?.unitStart ?: binding?.unitCount
+                        val sameTextGeometry =
+                            alignedHeight == compactHeight && alignedRow.unitStart == compactRow.unitStart &&
+                                alignedEnd == compactEnd && binding != null && alignedEnd != null &&
+                                !binding.movesText(alignedRow.unitStart, alignedEnd)
+                        val blendText = blending && !sameTextGeometry
+                        val useAligned = if (sameTextGeometry) {
+                            alignedLayers != null &&
+                                (currentAligned || compactLayers == null || alignedColorReady)
+                        } else currentAligned
+                        BandText(
+                            env,
+                            alignedRow,
+                            compactRow,
+                            alignedLayers,
+                            compactLayers,
+                            if (blendText) maxOf(alignedHeight, compactHeight)
+                            else if (useAligned) alignedHeight else compactHeight,
+                            showAligned = useAligned || blendText,
+                            showCompact = !useAligned || blendText,
+                            blending = blendText,
+                        )
+                        BandCaption(
+                            env,
+                            alignedRow,
+                            alignedLayers,
+                            showPhonetic,
+                            if (!blending && !currentAligned) 0f else followingGap,
+                            alignment,
+                        )
+                    }
+                    // A band only the aligned geometry has collapses with the caption spring.
+                    alignedRow != null ->
+                        LyricsRevealProgress(progress = alignedness) {
+                            Column(horizontalAlignment = alignment) {
+                                BandText(
+                                    env,
+                                    alignedRow,
+                                    null,
+                                    alignedLayers,
+                                    null,
+                                    alignedRow.height - alignedRow.phoneticHeight,
+                                    showAligned = true,
+                                    showCompact = false,
+                                    blending = false,
+                                )
+                                BandCaption(
+                                    env,
+                                    alignedRow,
+                                    alignedLayers,
+                                    showPhonetic,
+                                    followingGap,
+                                    alignment,
+                                )
+                            }
+                        }
+                    // A band only the compact geometry has grows while alignment returns.
+                    compactRow != null ->
+                        LyricsRevealProgress(progress = { 1f - alignedness() }) {
+                            Column(horizontalAlignment = alignment) {
+                                BandText(
+                                    env,
+                                    null,
+                                    compactRow,
+                                    null,
+                                    compactLayers,
+                                    compactRow.height - compactRow.phoneticHeight,
+                                    showAligned = false,
+                                    showCompact = true,
+                                    blending = false,
+                                )
+                            }
+                        }
                 }
             }
-            if (prepared.translation != null || prepared.phonetic != null) {
-                val captionGap =
-                    animateFloatAsState(
-                        if (
-                            (showTranslation && prepared.translation != null) ||
-                                (showPhonetic && prepared.phonetic != null)
-                        )
-                            8f
-                        else 0f,
-                        LyricsRevealSpring,
-                        label = "captionGap",
+        }
+        if (prepared.translation != null || prepared.phonetic != null) {
+            val captionGap =
+                animateFloatAsState(
+                    if (
+                        (showTranslation && prepared.translation != null) ||
+                            (showPhonetic && prepared.phonetic != null)
                     )
-                Spacer(
-                    Modifier.layout { _, constraints ->
-                        layout(
-                            constraints.minWidth,
-                            constraints.constrainHeight(captionGap.value.dp.roundToPx()),
-                        ) {}
-                    }
+                        8f
+                    else 0f,
+                    LyricsRevealSpring,
+                    label = "captionGap",
                 )
-            }
-            prepared.translation?.let { layout ->
-                LyricsReveal(showTranslation, keepContent = true) {
-                    Canvas(
-                        Modifier.size(
-                            with(density) { layout.size.width.toDp() },
-                            with(density) { layout.size.height.toDp() },
-                        )
-                    ) {
-                        drawText(
-                            layout,
-                            activeColor.copy(alpha = activeColor.alpha * FocusedRowUnlitAlpha),
-                        )
-                    }
+            Spacer(
+                Modifier.layout { _, constraints ->
+                    layout(
+                        constraints.minWidth,
+                        constraints.constrainHeight(captionGap.value.dp.roundToPx()),
+                    ) {}
                 }
-            }
-            prepared.phonetic?.let { layout ->
-                LyricsReveal(showPhonetic, keepContent = true) {
-                    Canvas(
-                        Modifier.size(
-                            with(density) { layout.size.width.toDp() },
-                            with(density) { layout.size.height.toDp() },
-                        )
-                    ) {
-                        drawText(layout, paints.phoneticColor)
-                    }
-                }
-            }
-            for (line in prepared.after) PreparedLineText(
-                line,
-                playback = playback,
-                resources = resources,
-                currentTimeProvider = currentTimeProvider,
-                showTranslation = showTranslation,
-                showPhonetic = showPhonetic,
-                showDebugRectangles = showDebugRectangles,
             )
         }
+        prepared.translation?.let { layout ->
+            LyricsReveal(showTranslation, keepContent = true) {
+                Canvas(
+                    Modifier.size(
+                        with(density) { layout.size.width.toDp() },
+                        with(density) { layout.size.height.toDp() },
+                    )
+                ) {
+                    drawText(
+                        layout,
+                        activeColor.copy(alpha = activeColor.alpha * FocusedRowUnlitAlpha),
+                    )
+                }
+            }
+        }
+        prepared.phonetic?.let { layout ->
+            LyricsReveal(showPhonetic, keepContent = true) {
+                Canvas(
+                    Modifier.size(
+                        with(density) { layout.size.width.toDp() },
+                        with(density) { layout.size.height.toDp() },
+                    )
+                ) {
+                    drawText(layout, activeColor)
+                }
+            }
+        }
+        for (line in prepared.after) PreparedLineText(
+            line,
+            playback = playback,
+            resources = resources,
+            currentTimeProvider = currentTimeProvider,
+            showTranslation = showTranslation,
+            showPhonetic = showPhonetic,
+            showDebugRectangles = showDebugRectangles,
+        )
     }
 }
 
@@ -316,6 +351,7 @@ private fun BandText(
     Box(
         Modifier.fillMaxWidth()
             .height(with(density) { height.toDp() })
+            .graphicsLayer()
             .drawWithCache {
                 val alignedGlows =
                     alignedLayers?.takeIf { showAligned && it.hasGlow }?.let {
@@ -326,15 +362,16 @@ private fun BandText(
                         traceLyrics("Lyrics.layerCache") { RowGlowLayers(this, it) }
                     }
                 onDrawBehind {
-                    val reveal = env.alignedness()
+                    val paints = env.resources.paints
+                    val reveal = if (blending) env.alignedness() else 0f
                     if (showAligned && alignedRow != null && alignedLayers != null) {
                         translate(top = -alignedRow.top) {
                             drawPreparedRow(
                                 alignedRow,
                                 rowTime(env, alignedRow),
                                 env.resources.row(alignedRow),
-                                env.color,
-                                env.paints,
+                                paints.phoneticColor,
+                                paints,
                                 env.debug,
                                 alignedLayers,
                                 alignedGlows,
@@ -349,8 +386,8 @@ private fun BandText(
                                 compactRow,
                                 rowTime(env, compactRow),
                                 env.resources.row(compactRow),
-                                env.color,
-                                env.paints,
+                                paints.phoneticColor,
+                                paints,
                                 env.debug,
                                 compactLayers,
                                 compactGlows,
@@ -390,13 +427,14 @@ private fun BandCaption(
                     val rowLeft = if (env.rightAligned) env.lineWidth - size.width else 0f
                     onDrawBehind {
                         if (layers == null) return@onDrawBehind
+                        val paints = env.resources.paints
                         translate(left = -rowLeft, top = -row.top - textHeight) {
                             drawPreparedRow(
                                 row,
                                 rowTime(env, row),
                                 env.resources.row(row),
-                                env.color,
-                                env.paints,
+                                paints.phoneticColor,
+                                paints,
                                 env.debug,
                                 layers,
                                 null,

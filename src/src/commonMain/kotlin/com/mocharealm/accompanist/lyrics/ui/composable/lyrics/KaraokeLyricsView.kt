@@ -13,7 +13,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import com.mocharealm.accompanist.lyrics.ui.internal.effects.lyricsEdgeFade
+import com.mocharealm.accompanist.lyrics.ui.internal.effects.lyricsViewportEffects
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsCaptionTransitions
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LocalLyricsCaptionTransitions
 import kotlinx.coroutines.flow.first
@@ -159,14 +159,12 @@ fun KaraokeLyricsView(
         val sourceIndices = mapping.sourceIndices
         val translationShown = rememberUpdatedState(showTranslation)
         val phoneticShown = rememberUpdatedState(showPhonetic)
-        val prefetchLines =
-            remember(mapping, showPhonetic) {
-                mapping.lines.map { it?.variant(showPhonetic) }
-            }
         LyricsTexturePrefetch(
-            prefetchLines,
+            mapping.lines,
             scene.resources,
+            timeline.state,
             listState,
+            showPhonetic,
         ) {
             mapping.itemIndex(timeline.focus.value.firstIndex)
         }
@@ -239,11 +237,7 @@ fun KaraokeLyricsView(
                 modifier =
                     Modifier.fillMaxSize()
                         .then(followModifier)
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.Offscreen
-                            this.blendMode = blendMode
-                        }
-                        .lyricsEdgeFade(topFade, bottomFade, anchorOffset),
+                        .lyricsViewportEffects(topFade, bottomFade, anchorOffset, blendMode),
             ) { itemIndex ->
                 val index = sourceIndices[itemIndex]
                 val line = lyrics.lines[index]

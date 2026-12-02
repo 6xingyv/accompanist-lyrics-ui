@@ -2,6 +2,7 @@ package com.mocharealm.accompanist.lyrics.ui.composable.lyrics
 
 import com.mocharealm.accompanist.lyrics.ui.internal.test.TestSceneDispatcher
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -39,6 +40,8 @@ class InlinePhoneticRevealTest {
         var visible by mutableStateOf(false)
         var creations = 0
         var disposals = 0
+        var time by mutableIntStateOf(0)
+        var timeReads = 0
         var height = -1
         val dispatcher = TestSceneDispatcher()
         val recomposer = FrameRecomposer(dispatcher)
@@ -61,12 +64,21 @@ class InlinePhoneticRevealTest {
                             creations++
                             onDispose { disposals++ }
                         }
-                        Spacer(Modifier.size(100.dp, 50.dp))
+                        Canvas(Modifier.size(100.dp, 50.dp)) {
+                            timeReads++
+                            drawRect(if (time == 0) Color.White else Color.Red)
+                        }
                     }
                 }
             }
             repeat(120) { frame() }
             assertEquals(0, height)
+            assertEquals(0, timeReads)
+            visible = true
+            repeat(120) { frame() }
+            time = 1
+            repeat(3) { frame() }
+            assertTrue(timeReads > 0)
             repeat(120) { index ->
                 if (index % 2 == 0) visible = !visible
                 frame()
@@ -74,6 +86,10 @@ class InlinePhoneticRevealTest {
             visible = false
             repeat(120) { frame() }
             assertEquals(0, height, "Hidden content must leave no spacing")
+            val settledReads = timeReads
+            time = 2
+            repeat(3) { frame() }
+            assertEquals(settledReads, timeReads, "Hidden drawing must stop reading the clock")
             assertEquals(1, creations, "Caption nodes must survive every reversal")
             assertEquals(0, disposals)
         } finally {

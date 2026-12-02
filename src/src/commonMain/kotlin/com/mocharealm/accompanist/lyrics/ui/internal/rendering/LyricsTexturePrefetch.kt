@@ -4,8 +4,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import com.mocharealm.accompanist.lyrics.ui.composable.list.LyricsLazyListState
 import com.mocharealm.accompanist.lyrics.ui.internal.diagnostics.traceLyrics
+import com.mocharealm.accompanist.lyrics.ui.internal.playback.LyricsPlaybackState
 import com.mocharealm.accompanist.lyrics.ui.preparation.PreparedLine
-import com.mocharealm.accompanist.lyrics.ui.internal.rendering.LyricsRenderResources
 import kotlinx.coroutines.flow.collectLatest
 
 /** A bounded GPU warm-up window, independent of text preparation and lazy item lifetimes. */
@@ -13,25 +13,35 @@ import kotlinx.coroutines.flow.collectLatest
 internal fun LyricsTexturePrefetch(
     lines: List<PreparedLine?>,
     resources: LyricsRenderResources,
+    playback: LyricsPlaybackState,
     state: LyricsLazyListState,
+    showPhonetic: Boolean,
     focusedItem: () -> Int,
 ) {
     val focus by rememberUpdatedState(focusedItem)
-    LaunchedEffect(lines, resources, state) {
+    val phoneticShown by rememberUpdatedState(showPhonetic)
+    LaunchedEffect(lines, resources, playback, state) {
         val requested = mutableSetOf<ImageBitmap>()
         snapshotFlow {
-                if (state.isManualScrolling) state.firstVisibleItemIndex
-                else maxOf(state.firstVisibleItemIndex, focus())
-            }
-            .collectLatest { anchor ->
-                val pages = linkedSetOf<ImageBitmap>()
-                suspend fun add(line: PreparedLine) {
-                    line.before.forEach { add(it) }
-                    pages.addAll(resources.prepareRaster(line).pages)
-                    line.after.forEach { add(it) }
+                val anchor = if (state.isManualScrolling) state.firstVisibleItemIndex
+                    else maxOf(state.firstVisibleItemIndex, focus())
+                val aligned = phoneticShown
+                buildList {
+                    fun addVisible(line: PreparedLine) {
+                        if (!playback.line(line).visible.value) return
+                        line.before.forEach { addVisible(it) }
+                        add(line.variant(aligned))
+                        line.after.forEach { addVisible(it) }
+                    }
+                    for (index in maxOf(0, anchor - 1)..minOf(lines.lastIndex, anchor + 6)) {
+                        lines[index]?.let { addVisible(it) }
+                    }
                 }
-                for (index in maxOf(0, anchor - 1)..minOf(lines.lastIndex, anchor + 6)) {
-                    lines[index]?.let { add(it) }
+            }
+            .collectLatest { visible ->
+                val pages = linkedSetOf<ImageBitmap>()
+                for (line in visible) {
+                    pages.addAll(resources.prepareRaster(line).pages)
                 }
                 requested.retainAll(pages)
                 for (page in pages) if (page !in requested) {

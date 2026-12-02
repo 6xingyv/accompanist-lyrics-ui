@@ -21,7 +21,6 @@ import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
-import com.mocharealm.accompanist.lyrics.ui.internal.scene.rememberLyricsScene
 import com.mocharealm.accompanist.lyrics.ui.profile.LatinProfile
 import com.mocharealm.accompanist.lyrics.ui.profile.LyricsProfile
 import com.mocharealm.accompanist.lyrics.ui.preparation.MeasuredLyricsLine
@@ -49,7 +48,10 @@ class LyricsSceneTest {
             }
         }
         val lyrics = SyncedLyrics(listOf(KaraokeLine.MainKaraokeLine(
-            listOf(KaraokeSyllable("Singing across the sky", 0, 10000)), null,
+            listOf(
+                KaraokeSyllable("Singing across the sky ", 0, 8000),
+                KaraokeSyllable("生活", 8000, 10000),
+            ), null,
             KaraokeAlignment.Start, 0, 10000,
         )))
         val color = mutableStateOf(Color.White)
@@ -93,6 +95,8 @@ class LyricsSceneTest {
                 SideEffect { published = scene }
             }
             val white = awaitScene { it.resources.color == Color.White }
+            val line = white.lyrics.lines.single()!!
+            val whiteRaster = white.resources.raster(line)
             val count = preparations.get()
             assertTrue(count > 0)
             color.value = Color.Red
@@ -100,7 +104,14 @@ class LyricsSceneTest {
             assertSame(white.lyrics, red.lyrics)
             assertSame(white.timeline, red.timeline)
             assertSame(white.items, red.items)
-            assertNotSame(white.resources, red.resources)
+            assertSame(white.resources, red.resources)
+            val redRaster = red.resources.raster(line)
+            assertNotSame(whiteRaster, redRaster, "Custom profiles receive the actual raster color")
+            assertEquals(Color.Red, redRaster.bakedColor)
+            val whiteMask = whiteRaster.rows.single().runs.last().single().units.first().text
+            val redMask = redRaster.rows.single().runs.last().single().units.first().text
+            assertTrue(whiteMask.tintable)
+            assertSame(whiteMask, redMask, "A mixed line reuses its ordinary glyph tiles")
             assertEquals(count, preparations.get(), "Color must not shape text again")
 
             provider.value = { 6500 }

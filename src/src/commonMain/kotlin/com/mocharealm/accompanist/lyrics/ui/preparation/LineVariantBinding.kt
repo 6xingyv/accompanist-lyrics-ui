@@ -17,6 +17,9 @@ internal constructor(
     /** False when the unit changes row between variants. */
     fun slides(unit: Int): Boolean = !reflow[unit]
 
+    internal fun movesText(start: Int, end: Int): Boolean =
+        (start until end).any { reflow[it] || slide[it] != 0f }
+
     /** Remaining x offset towards the compact position, given alignment progress in 0..1. */
     fun slideOffset(unit: Int, alignment: Float): Float = slide[unit] * (1f - alignment)
 }

@@ -4,7 +4,7 @@ import com.mocharealm.accompanist.lyrics.ui.internal.playback.LyricsPlaybackTime
 import com.mocharealm.accompanist.lyrics.ui.preparation.PreparedLyrics
 import com.mocharealm.accompanist.lyrics.ui.internal.rendering.LyricsRenderResources
 
-/** A published scene has complete geometry and rasters, with a view-local playback owner. */
+/** A scene owns prepared geometry, an on-demand raster cache and view-local playback. */
 internal class LyricsScene(
     val lyrics: PreparedLyrics,
     val timeline: LyricsPlaybackTimeline,

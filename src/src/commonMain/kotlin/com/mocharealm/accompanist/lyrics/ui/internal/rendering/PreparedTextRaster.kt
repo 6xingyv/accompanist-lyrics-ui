@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.text.TextLayoutInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Density
@@ -29,51 +30,61 @@ internal class PreparedRowLayers(
     layoutDirection: LayoutDirection,
     row: PreparedRow,
     color: Color,
-    paints: RowPaints,
     tileCache: DisplayUnitRasterCache? = null,
 ) {
-    private val atlas = TextAtlas(density, layoutDirection, tileCache)
-    val runs =
-        Array(row.runs.size) { runIndex ->
+    val runs: Array<Array<GroupLayers>>
+    internal val pageCount: Int
+    internal val hasBakedColor: Boolean
+
+    init {
+        val masks = TextAtlas(density, layoutDirection, tileCache, tintable = true)
+        var colored: TextAtlas? = null
+        val maskLayouts = mutableMapOf<TextLayoutInput, Boolean>()
+
+        fun coloredAtlas(): TextAtlas = colored ?: TextAtlas(
+            density, layoutDirection, tileCache, tintable = false,
+        ).also { colored = it }
+
+        fun atlas(layout: TextLayoutResult): TextAtlas =
+            if (color != Color.Unspecified &&
+                maskLayouts.getOrPut(layout.layoutInput) { layout.layoutInput.canUseGlyphMask() }
+            ) masks else coloredAtlas()
+
+        runs = Array(row.runs.size) { runIndex ->
             val run = row.runs[runIndex]
+            val builtin = DefaultLyricsProfiles.any { it === run.profile }
+            fun text(unit: ProfileTextUnit): TextLayer {
+                val target = if (builtin) atlas(unit.layout) else coloredAtlas()
+                return target.text(run.profile, unit, color, cacheable = builtin)
+            }
             Array(run.groups.size) { groupIndex ->
                 val group = run.groups[groupIndex]
-                val combined =
-                    group.staticText?.let { text -> atlas.text(run.profile, text, color) }
+                val combined = group.staticText?.let { text(it) }
                 GroupLayers(
                     combined,
                     Array(group.units.size) { unitIndex ->
                         val unit = group.units[unitIndex]
                         UnitLayers(
                             if (unit.text === group.staticText && combined != null) combined
-                            else atlas.text(run.profile, unit.text, color),
+                            else text(unit.text),
                             group.effects.glow,
                             unit.phonetic?.let { layout ->
-                                atlas.cached(
-                                    PhoneticRasterKey(layout.layoutInput, paints.phoneticColor),
-                                    layout.size.width.toFloat(),
-                                    layout.size.height,
-                                    2,
-                                ) {
-                                    drawText(layout, paints.phoneticColor)
-                                }
+                                atlas(layout).phonetic(layout, color)
                             },
                         )
                     },
                 )
             }
         }
+        masks.finish()
+        colored?.finish()
+        pageCount = masks.pageCount + (colored?.pageCount ?: 0)
+        hasBakedColor = colored != null
+    }
 
     val hasGlow = runs.any { run -> run.any { it.hasGlow } }
     val hasPhonetics =
         runs.any { run -> run.any { group -> group.units.any { it.phonetic != null } } }
-
-    init {
-        atlas.finish()
-    }
-
-    internal val pageCount
-        get() = atlas.pageCount
 
     internal val pages: List<ImageBitmap>
         get() = buildSet {
@@ -134,19 +145,27 @@ internal fun DrawScope.drawUnit(
 ) {
     if (shadowIndex > 0 && glow != null) {
         glow.renderEffect = paints.blurEffects[shadowIndex]
-        glow.alpha = opacity * 0.4f * shadowIndex / 64f
+        if (unit.text.tintable) glow.colorFilter = paints.glyphTint
+        val alpha = if (unit.text.tintable) opacity * paints.glyphAlpha else opacity
+        glow.alpha = alpha * 0.4f * shadowIndex / 64f
         translate(-unit.text.padding.toFloat(), -unit.text.padding.toFloat()) { drawLayer(glow) }
     }
-    with(unit.text) { draw(opacity) }
+    with(unit.text) { draw(opacity, paints) }
 }
 
-internal class TextLayer(val source: IntOffset, val dimensions: IntSize, val padding: Int) {
+internal class TextLayer(
+    val source: IntOffset,
+    val dimensions: IntSize,
+    val padding: Int,
+    val tintable: Boolean,
+) {
     lateinit var image: ImageBitmap
     private val destination = IntOffset(-padding, -padding)
     private val paint = Paint().apply { filterQuality = FilterQuality.Low }
 
-    fun DrawScope.draw(alpha: Float = 1f) {
-        paint.alpha = alpha
+    fun DrawScope.draw(alpha: Float = 1f, paints: RowPaints? = null) {
+        paint.alpha = if (tintable && paints != null) alpha * paints.glyphAlpha else alpha
+        paint.colorFilter = if (tintable) paints?.glyphTint else null
         drawContext.canvas.drawImageRect(image, source, dimensions, destination, dimensions, paint)
     }
 }
@@ -207,35 +226,27 @@ private data class DefaultTextRasterKey(
     val left: Float,
     val right: Float,
     val sourceRange: TextRange?,
-    val color: Color,
-    val shadow: Shadow,
+    val bakedColor: Color?,
 )
 
-private data class PhoneticRasterKey(val layout: TextLayoutInput, val color: Color)
+private data class PhoneticRasterKey(val layout: TextLayoutInput, val bakedColor: Color?)
 
-private fun rasterKey(
-    profile: LyricsProfile,
-    unit: ProfileTextUnit,
-    color: Color,
-    shadow: Shadow,
-): Any? =
-    if (DefaultLyricsProfiles.any { it === profile })
-        DefaultTextRasterKey(
-            profile,
-            unit.layout.layoutInput,
-            unit.left,
-            unit.right,
-            unit.sourceRange,
-            color,
-            shadow,
-        )
-    else null
+/** Rich styles and potential color glyphs keep their original raster colors. */
+private fun TextLayoutInput.canUseGlyphMask(): Boolean =
+    text.spanStyles.isEmpty() && style.brush == null &&
+        (style.background == Color.Unspecified || style.background.alpha == 0f) &&
+        (style.shadow == null || style.shadow == Shadow.None) &&
+        text.text.none {
+            it.isSurrogate() || it.category == CharCategory.OTHER_SYMBOL ||
+                it.category == CharCategory.PRIVATE_USE || it == '\uFE0F' || it == '\u20E3'
+        }
 
 /** Shelf packing is performed once during raster preparation, with bounded page dimensions. */
 private class TextAtlas(
     private val density: Density,
     private val layoutDirection: LayoutDirection,
     private val tileCache: DisplayUnitRasterCache?,
+    private val tintable: Boolean,
 ) {
     private class Entry(
         val tile: TextLayer,
@@ -252,26 +263,38 @@ private class TextAtlas(
     private var width = 0
     var pageCount = 0
         private set
-    val pages = mutableListOf<ImageBitmap>()
 
     fun text(
         profile: LyricsProfile,
         text: ProfileTextUnit,
         color: Color,
-        shadow: Shadow = Shadow.None,
+        cacheable: Boolean,
     ): TextLayer {
-        val key = rasterKey(profile, text, color, shadow)
-        return if (key == null)
-            add(text.width, kotlin.math.ceil(text.height).toInt(), 32) {
-                with(profile) { draw(text, color, shadow) }
-            }
-        else
-            cached(key, text.width, kotlin.math.ceil(text.height).toInt(), 32) {
-                with(profile) { draw(text, color, shadow) }
-            }
+        val bakedColor = color.takeUnless { tintable }
+        val drawColor = bakedColor ?: Color.White
+        val height = ceil(text.height).toInt()
+        if (!cacheable) return add(text.width, height, 32) {
+            with(profile) { draw(text, drawColor, Shadow.None) }
+        }
+        val key = DefaultTextRasterKey(
+            profile, text.layout.layoutInput, text.left, text.right, text.sourceRange, bakedColor,
+        )
+        return cached(key, text.width, height, 32) {
+            with(profile) { draw(text, drawColor, Shadow.None) }
+        }
     }
 
-    fun cached(
+    fun phonetic(layout: TextLayoutResult, color: Color): TextLayer {
+        val bakedColor = color.takeUnless { tintable }
+        return cached(
+            PhoneticRasterKey(layout.layoutInput, bakedColor), layout.size.width.toFloat(),
+            layout.size.height, 2,
+        ) {
+            drawText(layout, bakedColor ?: Color.White)
+        }
+    }
+
+    private fun cached(
         key: Any,
         textWidth: Float,
         height: Int,
@@ -283,7 +306,7 @@ private class TextAtlas(
         return add(textWidth, height, padding, key, draw)
     }
 
-    fun add(
+    private fun add(
         textWidth: Float,
         height: Int,
         padding: Int,
@@ -301,7 +324,7 @@ private class TextAtlas(
             shelfHeight = 0
         }
         if (y + size.height > 2048 && entries.isNotEmpty()) finish()
-        val tile = TextLayer(IntOffset(x, y), size, padding)
+        val tile = TextLayer(IntOffset(x, y), size, padding, tintable)
         entries.add(Entry(tile, padding, cacheKey, draw))
         if (cacheKey != null) pendingTiles[cacheKey] = tile
         x += size.width
@@ -338,7 +361,6 @@ private class TextAtlas(
         }
         // Upload near the viewport, not while rasterizing every line in the song.
         // Warming the entire song here evicts useful textures before they are drawn.
-        pages.add(image)
         pageCount++
         tileCache?.add(
             entries.mapNotNull { entry ->
@@ -356,9 +378,14 @@ private class TextAtlas(
 
 internal class PreparedLineRaster(
     val rows: List<PreparedRowLayers>,
+    color: Color,
 ) {
+    val bakedColor = color.takeIf { it == Color.Unspecified || rows.any { row -> row.hasBakedColor } }
     val pages: List<ImageBitmap> = rows.flatMap { it.pages }.distinct()
     val byteCount: Long = pages.sumOf { it.width.toLong() * it.height * 4L }
+
+    fun matches(color: Color): Boolean =
+        bakedColor == color || (bakedColor == null && color != Color.Unspecified)
 }
 
 /** Caller prepares off the UI thread and publishes the complete line only after all pages exist. */
@@ -369,8 +396,8 @@ internal fun prepareLineRaster(
     direction: LayoutDirection,
     tileCache: DisplayUnitRasterCache? = null,
 ): PreparedLineRaster {
-    val paints = RowPaints(color)
     return PreparedLineRaster(
-        line.rows.map { PreparedRowLayers(density, direction, it, color, paints, tileCache) },
+        line.rows.map { PreparedRowLayers(density, direction, it, color, tileCache) },
+        color,
     )
 }

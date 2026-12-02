@@ -2,7 +2,9 @@ package com.mocharealm.accompanist.lyrics.ui.internal.rendering
 
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -18,10 +20,14 @@ import kotlinx.coroutines.withContext
 /** Line rasters are prepared on demand and retained in a bounded, viewport-friendly cache. */
 internal class LyricsRenderResources(
     prepared: PreparedLyrics,
-    val color: Color,
+    color: Color,
     private val density: Density,
     private val direction: LayoutDirection,
 ) {
+    var paints by mutableStateOf(RowPaints(color))
+        private set
+    val color get() = paints.phoneticColor
+
     private val rasters: Map<PreparedLine, MutableState<PreparedLineRaster?>> =
         prepared.allLines.associateWith { mutableStateOf(null) }
     private val rows = prepared.allLines.flatMap { it.rows }.associateWith { RowRenderState(it) }
@@ -38,22 +44,23 @@ internal class LyricsRenderResources(
 
     fun rasterState(line: PreparedLine): State<PreparedLineRaster?> = rasters.getValue(line)
 
+    fun updateColor(color: Color) {
+        if (this.color != color) paints = RowPaints(color)
+    }
+
     /** Synchronous compatibility path for renderer-level callers; UI rendering uses prepareRaster. */
     fun raster(line: PreparedLine): PreparedLineRaster {
-        val cached = cacheLock.withLock { rasters.getValue(line).value?.also { touch(line) } }
+        val color = this.color
+        val cached = cacheLock.withLock { cachedRaster(line, color) }
         if (cached != null) return cached
         val raster = rasterizationLock.withLock {
             prepareLineRaster(line, color, density, direction, displayUnitCache)
         }
-        return cacheLock.withLock {
-            rasters.getValue(line).value?.also { touch(line) } ?: raster.also { store(line, it) }
-        }
+        return publishRaster(line, color, raster)
     }
 
-    suspend fun prepareRaster(line: PreparedLine): PreparedLineRaster = rasterMutex.withLock {
-        val cached = cacheLock.withLock {
-            rasters.getValue(line).value?.also { touch(line) }
-        }
+    suspend fun prepareRaster(line: PreparedLine, color: Color = this.color): PreparedLineRaster = rasterMutex.withLock {
+        val cached = cacheLock.withLock { cachedRaster(line, color) }
         if (cached != null) return@withLock traceLyrics("Lyrics.rasterLineCacheHit") { cached }
         val raster = withContext(Dispatchers.Default) {
             rasterizationLock.withLock {
@@ -62,10 +69,18 @@ internal class LyricsRenderResources(
                 }
             }
         }
-        cacheLock.withLock {
-            rasters.getValue(line).value?.also { touch(line) } ?: raster.also { store(line, it) }
-        }
+        publishRaster(line, color, raster)
     }
+
+    private fun cachedRaster(line: PreparedLine, color: Color): PreparedLineRaster? =
+        rasters.getValue(line).value?.takeIf { it.matches(color) }?.also { touch(line) }
+
+    private fun publishRaster(line: PreparedLine, color: Color, raster: PreparedLineRaster): PreparedLineRaster =
+        cacheLock.withLock {
+            cachedRaster(line, color) ?: raster.also {
+                if (it.matches(this.color)) store(line, it)
+            }
+        }
 
     fun retain(line: PreparedLine) = cacheLock.withLock {
         retainedLines[line] = (retainedLines[line] ?: 0) + 1

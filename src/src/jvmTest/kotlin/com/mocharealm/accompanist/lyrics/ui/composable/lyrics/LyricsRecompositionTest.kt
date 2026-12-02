@@ -179,6 +179,7 @@ class LyricsRecompositionTest {
         val listState = LyricsLazyListState()
         val measurements = AtomicInteger()
         val draws = AtomicInteger()
+        val accompanimentDraws = AtomicInteger()
         val profile =
             object : LyricsProfile by LatinProfile {
                 override fun prepare(
@@ -194,6 +195,7 @@ class LyricsRecompositionTest {
                 override fun DrawScope.draw(unit: ProfileTextUnit, color: Color, shadow: Shadow) {
                     if (Thread.currentThread() === uiThread) uiRasterizations.incrementAndGet()
                     draws.incrementAndGet()
+                    if (unit.layout.layoutInput.text.text == "echo") accompanimentDraws.incrementAndGet()
                     with(LatinProfile) { draw(unit, color, shadow) }
                 }
             }
@@ -225,7 +227,7 @@ class LyricsRecompositionTest {
                 }
             )
         val captions = mutableStateOf(true)
-        val position = mutableIntStateOf(1000)
+        val position = mutableIntStateOf(-1)
         val dispatcher = TestSceneDispatcher()
         val recomposer = FrameRecomposer(dispatcher)
         val scene = CanvasLayersComposeScene(frameRecomposer = recomposer, size = IntSize(600, 900))
@@ -267,6 +269,15 @@ class LyricsRecompositionTest {
                 events.keys.any { it.endsWith("PreparedLineText") },
                 "Tracing must observe actual lyrics composition",
             )
+            repeat(120) { frame() }
+            assertEquals(0, accompanimentDraws.get(), "Hidden accompaniment must stay out of the raster cache")
+            position.intValue = 1000
+            val accompanimentDeadline = System.nanoTime() + 10_000_000_000L
+            while (accompanimentDraws.get() == 0 && System.nanoTime() < accompanimentDeadline) {
+                frame()
+                Thread.sleep(5)
+            }
+            assertTrue(accompanimentDraws.get() > 0, "Visible accompaniment must prepare a raster")
             repeat(120) { frame() }
             val preparedCount = measurements.get()
             val drawCount = draws.get()

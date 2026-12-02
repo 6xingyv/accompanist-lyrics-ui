@@ -149,15 +149,35 @@ class LyricsRenderingTest {
     }
 
     @Test
-    fun rasterCacheSurvivesItemsAndInvalidatesForColor() {
+    fun rasterCacheSurvivesItemsAndTintChanges() {
         val line = prepare(source("Singing", 0, 10000))
         val prepared = PreparedLyrics(listOf(line))
         val resources = LyricsRenderResources(prepared, Color.White, Density(1f), LayoutDirection.Ltr)
         val raster = resources.raster(line)
         assertSame(raster, resources.raster(line))
-        val red = LyricsRenderResources(prepared, Color.Red, Density(1f), LayoutDirection.Ltr)
-        assertNotSame(raster, red.raster(line))
-        assertSame(raster, resources.raster(line), "Another host cannot replace this host's raster")
+        val tint = Color.Red.copy(alpha = 0.5f)
+        resources.updateColor(tint)
+        assertSame(raster, resources.raster(line))
+        val row = line.rows.single()
+        val bitmap = ImageBitmap(220, 80)
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(220f, 80f)) {
+            drawPreparedRow(
+                row, Int.MAX_VALUE, resources.row(row), tint, resources.paints, false, raster.rows.single(),
+            )
+        }
+        val pixels = bitmap.toPixelMap()
+        val strongest = (0 until bitmap.height).maxOf { y ->
+            (0 until bitmap.width).maxOf { x ->
+                val pixel = pixels[x, y]
+                if (pixel.alpha > 0f) {
+                    assertEquals(1f, pixel.red, 0.01f)
+                    assertEquals(0f, pixel.green, 0.01f)
+                    assertEquals(0f, pixel.blue, 0.01f)
+                }
+                pixel.alpha
+            }
+        }
+        assertEquals(0.5f, strongest, 0.01f)
         val layers = raster.rows.single()
         val units = layers.runs.single().single().units
         assertTrue(units.size > 1)
@@ -168,6 +188,7 @@ class LyricsRenderingTest {
         }
         val paints = RowPaints(Color.White)
         assertNotEquals(paints.blurEffects[1], paints.blurEffects[64])
+        assertSame(paints.blurEffects[1], resources.paints.blurEffects[1])
     }
 
     @Test
