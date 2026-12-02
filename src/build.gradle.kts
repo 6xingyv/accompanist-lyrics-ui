@@ -85,7 +85,13 @@ kotlin {
             }
         }
         commonTest.dependencies { implementation(kotlin("test")) }
-        jvmMain.dependencies { implementation(libs.icu4j) }
+        jvmMain {
+            kotlin.srcDir("src/skiaMain/kotlin")
+            dependencies { implementation(libs.icu4j) }
+        }
+        matching { it.name == "iosMain" }.configureEach {
+            kotlin.srcDir("src/skiaMain/kotlin")
+        }
         jvmTest.dependencies { implementation(compose.desktop.currentOs) }
         androidMain.dependencies {
             implementation(libs.androidx.tracing)

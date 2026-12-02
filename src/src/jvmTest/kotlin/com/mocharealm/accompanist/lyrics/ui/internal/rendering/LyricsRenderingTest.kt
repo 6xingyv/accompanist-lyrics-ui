@@ -192,6 +192,48 @@ class LyricsRenderingTest {
     }
 
     @Test
+    fun skiaVerticesMatchCanvasForMultilingualRowsAndSweeps() {
+        val line = prepare(source("Singing हिंदी العربية 漢字").copy(
+            syllables = listOf(
+                KaraokeSyllable("Singing ", 1000, 2600, phonetic = "sing"),
+                KaraokeSyllable("हिंदी ", 2600, 2900, phonetic = "hindī"),
+                KaraokeSyllable("العربية ", 2900, 3200),
+                KaraokeSyllable("漢字", 3200, 3500, phonetic = "かんじ"),
+            ), end = 3500,
+        ), width = 380f)
+        val tint = Color(0.2f, 0.4f, 0.8f, 0.65f)
+        val raster = prepareLineRaster(line, tint, Density(1f), LayoutDirection.Ltr)
+        val paints = RowPaints(tint)
+        fun render(time: Int, useBatch: Boolean): IntArray {
+            val bitmap = ImageBitmap(420, 160)
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap), Size(420f, 160f)) {
+                drawRect(Color.White)
+                translate(12f, 8f) {
+                    for ((i, row) in line.rows.withIndex()) {
+                        drawPreparedRow(row, time, RowRenderState(row), tint, paints, false, raster.rows[i],
+                            useBatch = useBatch)
+                    }
+                }
+            }
+            return IntArray(420 * 160).also { bitmap.readPixels(it) }
+        }
+        for (time in listOf(600, 1600, 2550, 3100, Int.MAX_VALUE)) {
+            val canvas = render(time, false)
+            val vertices = render(time, true)
+            var ink = 0
+            var difference = 0
+            for (i in canvas.indices) for (shift in 0..16 step 8) {
+                val reference = (canvas[i] shr shift) and 255
+                val actual = (vertices[i] shr shift) and 255
+                ink += 255 - reference
+                difference += kotlin.math.abs(reference - actual)
+            }
+            assertTrue(ink > 0)
+            assertTrue(difference <= 0.025 * ink, "Skia vertices differed from Canvas at $time by ${difference.toDouble() / ink}")
+        }
+    }
+
+    @Test
     fun rowMaskRendersInactiveActiveAndFinishedWithoutPreparing() {
         val line = prepare(source("Ahhh This is 我的生活 不安です"), 500f)
         val images =

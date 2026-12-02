@@ -8,6 +8,7 @@ internal class RowRenderState(private val row: PreparedRow) {
     internal var sweepCursor = 0
     internal var previousTime = Int.MIN_VALUE
     internal val layerPaint = Paint()
+    internal val glyphFrame = GlyphFrame()
     internal val mask: Brush =
         Brush.horizontalGradient(
             if (row.rtl) listOf(Color.White.copy(alpha = FocusedRowUnlitAlpha), Color.White)
