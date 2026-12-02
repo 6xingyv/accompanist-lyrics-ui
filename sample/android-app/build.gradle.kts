@@ -36,7 +36,7 @@ android {
         applicationId = "com.mocharealm.accompanist.demo"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
+        versionCode = 5
         versionName = providers.gradleProperty("releaseVersion").orNull
             ?: "${rootProject.version}"
 
