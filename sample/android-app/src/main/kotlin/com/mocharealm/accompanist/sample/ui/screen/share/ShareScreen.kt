@@ -73,7 +73,9 @@ import com.mocharealm.accompanist.sample.ui.composable.player.PlayerMetadata
 import com.mocharealm.accompanist.sample.ui.utils.composable.Capturable
 import com.mocharealm.accompanist.sample.ui.utils.composable.CapturableController
 import com.mocharealm.accompanist.sample.ui.utils.composable.rememberCapturableController
-import com.mocharealm.gaze.capsule.ContinuousRoundedRectangle
+import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
+import com.kyant.shapes.UnevenRoundedRectangle
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
@@ -180,14 +182,14 @@ private fun ShareSelectionStep(
                             if (selectedLines.size > 1)
                                 when {
                                     selectedLines.first() == line ->
-                                        ContinuousRoundedRectangle(16.dp, 16.dp, 8.dp, 8.dp)
+                                        UnevenRoundedRectangle(16.dp, 16.dp, 8.dp, 8.dp)
 
                                     selectedLines.last() == line ->
-                                        ContinuousRoundedRectangle(8.dp, 8.dp, 16.dp, 16.dp)
+                                        UnevenRoundedRectangle(8.dp, 8.dp, 16.dp, 16.dp)
 
-                                    else -> ContinuousRoundedRectangle(8.dp)
+                                    else -> RoundedRectangle(8.dp)
                                 }
-                            else ContinuousRoundedRectangle(16.dp)
+                            else RoundedRectangle(16.dp)
                         )
                         .fillMaxWidth()
                         .clickable { onLineToggled(karaokeLine) }
@@ -229,7 +231,7 @@ private fun ShareSelectionStep(
             ) {
                 Box(
                     Modifier.weight(1f)
-                        .clip(ContinuousRoundedRectangle(100))
+                        .clip(Capsule())
                         .background(Color(0xFF3482FF))
                         .clickable(enabled = selectedLines.isNotEmpty()) { onGenerateClicked() }
                         .padding(16.dp),
@@ -377,7 +379,7 @@ private fun ShareGenerateStep(
             ) {
                 Box(
                     Modifier.weight(1f)
-                        .clip(ContinuousRoundedRectangle(100))
+                        .clip(Capsule())
                         .background(Color(0xFF3482FF))
                         .clickable(enabled = selectedLines.isNotEmpty()) {
                             capturableControllers[pagerState.currentPage].capture { bitmap ->
@@ -394,7 +396,7 @@ private fun ShareGenerateStep(
                 }
                 Box(
                     Modifier.weight(1f)
-                        .clip(ContinuousRoundedRectangle(100))
+                        .clip(Capsule())
                         .background(Color(0xFF3482FF))
                         .clickable(enabled = selectedLines.isNotEmpty()) {
                             capturableControllers[pagerState.currentPage].capture { bitmap ->
@@ -427,10 +429,10 @@ fun ShareCardApple(
     artworkData: ByteArray?,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.sizeIn(maxWidth = 300.dp).shadow(16.dp, ContinuousRoundedRectangle(16.dp))) {
+    Box(modifier.sizeIn(maxWidth = 300.dp).shadow(16.dp, RoundedRectangle(16.dp))) {
         Capturable(controller = capturableController) {
             Box(
-                modifier = Modifier.clip(ContinuousRoundedRectangle(16.dp)).background(Color.White)
+                modifier = Modifier.clip(RoundedRectangle(16.dp)).background(Color.White)
             ) {
                 FlowingLightBackground(
                     state = backgroundState,
@@ -504,7 +506,7 @@ fun ShareCardApple(
                             com.mocharealm.accompanist.sample.ui.screen.player.PlayerArtwork(
                                 artworkData,
                                 remember(cover) { cover.asImageBitmap() },
-                                Modifier.size(48.dp).clip(ContinuousRoundedRectangle(4.dp)),
+                                Modifier.size(48.dp).clip(RoundedRectangle(4.dp)),
                             )
                             PlayerMetadata(title, artist)
                         }

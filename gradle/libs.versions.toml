@@ -32,7 +32,7 @@ accompanist-lyrics-phonetics-runtime = { module = "com.mocharealm.accompanist:ly
 accompanist-lyrics-phonetics-data-mandarin = { module = "com.mocharealm.accompanist:lyrics-phonetics-data-mandarin", version.ref = "lyricsPhonetics" }
 accompanist-lyrics-phonetics-data-cantonese = { module = "com.mocharealm.accompanist:lyrics-phonetics-data-cantonese", version.ref = "lyricsPhonetics" }
 accompanist-lyrics-phonetics-data-japanese = { module = "com.mocharealm.accompanist:lyrics-phonetics-data-japanese", version.ref = "lyricsPhonetics" }
-gaze-capsule = { module = "com.mocharealm.gaze:capsule", version = "2.1.1-patch2" }
+shapes = { module = "io.github.kyant0:shapes", version = "1.2.1" }
 koin-bom = { group = "io.insert-koin", name = "koin-bom", version = "4.2.2" }
 koin-compose = { group = "io.insert-koin", name = "koin-compose" }
 koin-compose-viewmodel = { group = "io.insert-koin", name = "koin-compose-viewmodel" }

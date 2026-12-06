@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.dp
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.LyricsFocusBlurEffects
 import com.mocharealm.accompanist.lyrics.ui.internal.effects.lyricsVisualLayer
-import com.mocharealm.gaze.capsule.ContinuousRoundedRectangle
+import com.kyant.shapes.RoundedRectangle
 import kotlin.math.roundToInt
 
 @Composable
@@ -76,7 +76,7 @@ fun LyricsLineItem(
         if (isInteractive)
             Box(
                 Modifier.matchParentSize()
-                    .clip(ContinuousRoundedRectangle(8.dp))
+                    .clip(RoundedRectangle(8.dp))
                     .combinedClickable(onClick = onLineClicked, onLongClick = onLinePressed)
             )
         content()

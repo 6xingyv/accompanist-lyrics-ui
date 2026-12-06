@@ -171,7 +171,7 @@ dependencies {
     implementation(compose.components.uiToolingPreview)
 
     implementation(libs.accompanist.lyrics.core)
-    implementation(libs.gaze.capsule)
+    implementation(libs.shapes)
 
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.compose)

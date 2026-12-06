@@ -63,7 +63,7 @@ kotlin {
             implementation(libs.accompanist.lyrics.phonetics.data.cantonese)
             implementation(libs.accompanist.lyrics.phonetics.data.japanese)
 
-            implementation(libs.gaze.capsule)
+            implementation(libs.shapes)
 
             implementation(project.dependencies.platform(libs.koin.bom))
             implementation(libs.koin.compose)

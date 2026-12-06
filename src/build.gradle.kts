@@ -79,7 +79,7 @@ kotlin {
                 implementation(compose.ui)
                 implementation(compose.components.uiToolingPreview)
 
-                implementation(libs.gaze.capsule)
+                implementation(libs.shapes)
 
                 implementation(libs.accompanist.lyrics.core)
 

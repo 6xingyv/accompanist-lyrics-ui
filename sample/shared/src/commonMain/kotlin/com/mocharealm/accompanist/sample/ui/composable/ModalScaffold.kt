@@ -44,7 +44,8 @@ import com.mocharealm.accompanist.sample.ui.adaptive.WindowLayoutType
 import com.mocharealm.accompanist.sample.ui.utils.ScreenCornerDataDp
 import com.mocharealm.accompanist.sample.ui.utils.composable.CompatBackHandler
 import com.mocharealm.accompanist.sample.ui.utils.rememberScreenCornerDataDp
-import com.mocharealm.gaze.capsule.ContinuousRoundedRectangle
+import com.kyant.shapes.RoundedRectangle
+import com.kyant.shapes.UnevenRoundedRectangle
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -193,7 +194,7 @@ fun MobileModalScaffold(
                     shape =
                         if (fraction == 1f) RectangleShape
                         else
-                            ContinuousRoundedRectangle(
+                            UnevenRoundedRectangle(
                                 topStart = lerp(targetRadius, screenCornerDataDp.topLeft, fraction),
                                 topEnd = lerp(targetRadius, screenCornerDataDp.topRight, fraction),
                                 bottomStart =
@@ -223,7 +224,7 @@ fun MobileModalScaffold(
                         val fraction = progress()
                         clip = true
                         shape =
-                            ContinuousRoundedRectangle(
+                            UnevenRoundedRectangle(
                                 topStart = lerp(targetRadius, screenCornerDataDp.topLeft, fraction),
                                 topEnd = lerp(targetRadius, screenCornerDataDp.topRight, fraction),
                             )
@@ -301,7 +302,7 @@ fun PadModalScaffold(
                 }
                 .systemBarsPadding()
                 .padding(vertical = 20.dp)
-                .clip(ContinuousRoundedRectangle(targetRadius))
+                .clip(RoundedRectangle(targetRadius))
                 .background(
                     if (isSystemInDarkTheme()) Color.Black.copyHsl(lightness = 0.15f)
                     else Color.White

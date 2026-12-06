@@ -10,7 +10,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
-import com.mocharealm.gaze.capsule.ContinuousRoundedRectangle
+import com.kyant.shapes.RoundedRectangle
 
 /** Android sample geometry, shared by every platform below its system/window chrome. */
 @Composable
@@ -33,7 +33,7 @@ fun PlayerLayout(
                     title, artist,
                     modifier = Modifier.padding(horizontal = 28.dp).padding(top = 28.dp),
                     artwork = if (hasArtwork) {
-                        { artwork(Modifier.clip(ContinuousRoundedRectangle(12.dp)).size(72.dp)) }
+                        { artwork(Modifier.clip(RoundedRectangle(12.dp)).size(72.dp)) }
                     } else null,
                     controls = controls,
                     metadataTimeMillis = metadataTimeMillis,
@@ -53,7 +53,7 @@ fun PlayerLayout(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    artwork(Modifier.clip(ContinuousRoundedRectangle(12.dp))
+                    artwork(Modifier.clip(RoundedRectangle(12.dp))
                         .fillMaxWidth().aspectRatio(1f))
                     Spacer(Modifier.height(28.dp))
                     PlayerHeader(title, artist, controls = controls, metadataTimeMillis = metadataTimeMillis)
