@@ -265,9 +265,13 @@ class LyricsPlaybackTest {
         val timeline =
             LyricsPlaybackTimeline(SyncedLyrics(listOf(source)), PreparedLyrics(listOf(line)))
         timeline.update(0)
-        timeline.update(1900)
-        val frozen = timeline.state.row(line.rows.single()).time.intValue
-        for (time in 1916..7000 step 16) timeline.update(time)
+        val row = timeline.state.row(line.rows.single())
+        timeline.update(1999)
+        assertTrue(row.isAnimating.value)
+        timeline.update(2000)
+        assertFalse(row.isAnimating.value)
+        val frozen = row.time.intValue
+        for (time in 2016..7000 step 16) timeline.update(time)
         assertEquals(frozen, timeline.state.row(line.rows.single()).time.intValue)
         timeline.update(8100)
         assertEquals(8100, timeline.state.row(line.rows.single()).time.intValue)
@@ -276,9 +280,10 @@ class LyricsPlaybackTest {
         val shortPrepared = PreparedLyrics(shortSources.map { prepare(it) })
         val shortTimeline = LyricsPlaybackTimeline(SyncedLyrics(shortSources), shortPrepared)
         shortTimeline.update(0)
-        shortTimeline.update(900)
-        assertEquals(Int.MAX_VALUE, shortTimeline.state.row(shortPrepared.rows.first()).time.intValue)
         shortTimeline.update(1100)
+        assertEquals(Int.MAX_VALUE, shortTimeline.state.row(shortPrepared.rows.first()).time.intValue)
+        assertTrue(shortTimeline.state.row(shortPrepared.rows.last()).isAnimating.value)
+        shortTimeline.update(1300)
         assertEquals(Int.MAX_VALUE, shortTimeline.state.row(shortPrepared.rows.last()).time.intValue)
     }
 

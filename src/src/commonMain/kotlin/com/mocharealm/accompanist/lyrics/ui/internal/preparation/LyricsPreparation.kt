@@ -224,6 +224,8 @@ private fun prepareLine(
                 )) {
                 val units =
                     fragment.map { text ->
+                        val timing = measuredLine.sourceFor(text.animation.start, text.animation.end)
+                            ?.animation ?: text.animation
                         PreparedTextUnit(
                             text,
                             if (showPhonetic)
@@ -242,13 +244,14 @@ private fun prepareLine(
                                         )
                                     }
                             else null,
+                            liftDuration = (timing.end.toLong() - timing.start).coerceAtLeast(1000L),
                         )
                     }
                 if (units.isEmpty()) continue
                 groups.add(PreparedGroup(units, groupAccompaniment, run.profile))
                 compactGroups.add(
                     PreparedGroup(
-                        units.map { PreparedTextUnit(it.text, null) },
+                        units.map { PreparedTextUnit(it.text, null, it.liftDuration) },
                         groupAccompaniment,
                         run.profile,
                     )
@@ -473,15 +476,8 @@ private fun layoutRows(
                     lefts.add(unitX + timing.left)
                     rights.add(unitX + timing.right)
                 }
-                if (group.effects.lift)
-                    windows.add(
-                        RenderWindow(
-                            unit.text.animation.start,
-                            (unit.text.animation.start.toLong() + 700)
-                                .coerceAtMost(Int.MAX_VALUE.toLong())
-                                .toInt(),
-                        )
-                    )
+                if (group.effects.lift && unit.liftEnd > unit.text.animation.start)
+                    windows.add(RenderWindow(unit.text.animation.start, unit.liftEnd))
                 if (unitEffects)
                     windows.add(
                         RenderWindow(
@@ -502,11 +498,7 @@ private fun layoutRows(
                         unit.text.end,
                         if (unitEffects) (unit.animationStart + group.animationDuration).toInt()
                         else Int.MIN_VALUE,
-                        if (group.effects.lift)
-                            (unit.text.animation.start.toLong() + 700)
-                                .coerceAtMost(Int.MAX_VALUE.toLong())
-                                .toInt()
-                        else Int.MIN_VALUE,
+                        if (group.effects.lift) unit.liftEnd else Int.MIN_VALUE,
                     )
                 localX += if (groupRtl) -unit.width else unit.width
             }
@@ -527,7 +519,7 @@ private fun layoutRows(
                         maxOf(
                             if (unitEffects) it.animationStart + group.animationDuration
                             else Float.NEGATIVE_INFINITY,
-                            if (group.effects.lift) it.text.animation.start + 700f
+                            if (group.effects.lift) it.liftEnd.toFloat()
                             else Float.NEGATIVE_INFINITY,
                         )
                     },

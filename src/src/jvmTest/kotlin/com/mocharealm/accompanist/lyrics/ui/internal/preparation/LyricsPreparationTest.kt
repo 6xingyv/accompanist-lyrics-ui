@@ -481,7 +481,9 @@ class LyricsPreparationTest {
             assertSame(group.units.first().text.layout, group.units.last().text.layout)
             assertTrue(group.effects.lift && group.effects.glow && group.effects.glowAsGroup)
             assertEquals(6000f, group.duration)
-            assertEquals(5800f, group.effectsEnd)
+            assertEquals(10000f, group.effectsEnd)
+            assertEquals(6000L, group.units.last().liftDuration)
+            assertEquals(0.4f, group.units.last().lift(7000), 0.001f)
             if (phonetic != null) {
                 val first = group.units.first()
                 val pronunciation = assertNotNull(first.phonetic)

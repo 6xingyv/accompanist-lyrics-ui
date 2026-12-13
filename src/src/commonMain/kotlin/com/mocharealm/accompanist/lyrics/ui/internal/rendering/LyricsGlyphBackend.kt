@@ -29,25 +29,18 @@ internal class GlyphQuad(
     val pivot = group?.pivot ?: Offset.Zero
     val revealPivot = if (unit == null) position else
         Offset(position.x + unit.width / 2f, position.y - rowTop + unit.text.height / 2f)
-    val liftStart = group?.takeIf { animated && it.effects.lift }?.let { unit?.animation?.timing?.start ?: it.sourceStart }
-    val liftEnd = if (unit == null) group?.effectsEnd ?: 0f else Float.MAX_VALUE
+    val liftUnit = if (animated && group?.effects?.lift == true) unit ?: group.units.first() else null
     val swellStart = unit?.animationStart ?: 0f
     val swellDuration = group?.animationDuration ?: 1f
     val swellAmplitude = if (unit != null && animated && group?.effects?.scale == true) 0.1f * group.intensity else 0f
 
-    fun lift(time: Int) = glyphLift(time, liftStart, liftEnd)
+    fun lift(time: Int) = liftUnit?.lift(time) ?: 0f
     fun scale(time: Int) = if (swellAmplitude == 0f || group == null) 1f
         else 1f + group.swell.transform(glyphProgress(time, swellStart, swellDuration))
 }
 
 internal fun glyphProgress(time: Int, start: Float, duration: Float): Float =
     ((time.toDouble() - start) / duration).toFloat().coerceIn(0f, 1f)
-
-internal fun glyphLift(time: Int, start: Int?, end: Float = Float.MAX_VALUE): Float {
-    if (start == null || time >= end) return 0f
-    val remaining = 1f - ((time.toDouble() - start) / 700f).toFloat().coerceIn(0f, 1f)
-    return 4f * remaining * remaining
-}
 
 internal interface LyricsGlyphBackend {
     fun glyph(scope: DrawScope, quad: GlyphQuad, frame: GlyphFrame)

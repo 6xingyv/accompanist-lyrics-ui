@@ -105,8 +105,7 @@ internal fun DrawScope.drawPreparedRow(
                             backend.glyph(this, cachedGroup.combinedGlyph, frame)
                         } else {
                             backend.flush(this, frame)
-                            val liftStart = group.sourceStart.takeIf { row.animated && group.effects.lift }
-                            val lift = glyphLift(time, liftStart, group.effectsEnd)
+                            val lift = if (row.animated && group.effects.lift) group.units.first().lift(time) else 0f
                             translate(group.staticPosition.x, group.staticPosition.y + lift) {
                                 with(run.profile) { draw(staticText, drawColor, Shadow.None) }
                             }
@@ -152,8 +151,7 @@ internal fun DrawScope.drawPreparedRow(
                             continue
                         }
                         backend.flush(this, frame)
-                        val liftStart = unit.animation.timing.start.takeIf { row.animated && group.effects.lift }
-                        val lift = glyphLift(time, liftStart)
+                        val lift = if (row.animated && group.effects.lift) unit.lift(time) else 0f
                         val scale = if (row.animated && group.effects.scale)
                             1f + group.swell.transform(glyphProgress(time, unit.animationStart, group.animationDuration))
                         else 1f

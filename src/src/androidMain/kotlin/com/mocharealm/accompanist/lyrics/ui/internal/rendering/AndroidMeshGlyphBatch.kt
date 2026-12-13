@@ -97,8 +97,8 @@ internal class AndroidMeshGlyphBatch : AndroidVerticesGlyphBatch() {
             val bottom = top + tile.dimensions.height
             val slide = frame.blend?.slideDelta(quad.slot) ?: 0f
             val reflow = if (frame.blend?.reflows(quad.slot) == true) 1f else 0f
-            val liftStart = quad.liftStart
-            val maxLift = if (liftStart == null) 0f else 4f
+            val liftUnit = quad.liftUnit
+            val maxLift = liftUnit?.liftHeight ?: 0f
             // Bound every phase of the lift, swell and phonetic reveal for native culling.
             val dx = abs(slide)
             val xMargin = dx + (max(abs(left - quad.pivot.x), abs(right - quad.pivot.x)) + dx) * quad.swellAmplitude
@@ -119,8 +119,8 @@ internal class AndroidMeshGlyphBatch : AndroidVerticesGlyphBatch() {
                 vertices.put(quad.pivot.y)
                 vertices.put(quad.revealPivot.x)
                 vertices.put(quad.revealPivot.y)
-                vertices.put(if (liftStart == null) 0f else (liftStart.toLong() - frame.origin).toFloat())
-                vertices.put((quad.liftEnd.toDouble() - frame.origin).toFloat())
+                vertices.put(if (liftUnit == null) 0f else (liftUnit.text.animation.start.toLong() - frame.origin).toFloat())
+                vertices.put(liftUnit?.liftDuration?.toFloat() ?: 1f)
                 vertices.put((quad.swellStart.toDouble() - frame.origin).toFloat())
                 vertices.put(quad.swellDuration)
                 vertices.put(maxLift)
@@ -171,8 +171,8 @@ internal class AndroidMeshGlyphBatch : AndroidVerticesGlyphBatch() {
                 float time = lyricsFrame.x;
                 float4 timing = attributes.timing;
                 float4 motion = attributes.motion;
-                float remaining = 1.0 - clamp((time - timing.x) / 700.0, 0.0, 1.0);
-                float lift = time < timing.y ? motion.x * remaining * remaining : 0.0;
+                float remaining = 1.0 - clamp((time - timing.x) / timing.y, 0.0, 1.0);
+                float lift = motion.x * remaining * remaining;
                 float p = clamp((time - timing.z) / timing.w, 0.0, 1.0);
                 float swell = 1.0 + 4.0 * motion.y * p * (1.0 - p);
                 float2 shift = float2(motion.z * (1.0 - lyricsFrame.y), lift);
