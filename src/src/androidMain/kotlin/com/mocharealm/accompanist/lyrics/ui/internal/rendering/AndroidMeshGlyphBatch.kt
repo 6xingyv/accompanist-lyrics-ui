@@ -91,8 +91,8 @@ internal class AndroidMeshGlyphBatch : AndroidVerticesGlyphBatch() {
         for (i in 0 until count) {
             val quad = quads[i]!!
             val tile = quad.tile
-            val left = quad.position.x - tile.padding
-            val top = quad.position.y - tile.padding
+            val left = quad.position.x + tile.destination.x
+            val top = quad.position.y + tile.destination.y
             val right = left + tile.dimensions.width
             val bottom = top + tile.dimensions.height
             val slide = frame.blend?.slideDelta(quad.slot) ?: 0f

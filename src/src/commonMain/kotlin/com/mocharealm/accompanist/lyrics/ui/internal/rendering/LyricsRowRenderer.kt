@@ -59,9 +59,7 @@ internal fun DrawScope.drawPreparedRow(
         val canvas = drawContext.canvas
         val inactive = time < row.start
         val alpha = if (inactive) FocusedRowUnlitAlpha else 1f
-        val backend = if (debug || !useBatch) CanvasGlyphBackend else
-            layers?.batch?.takeIf { it.supports(canvas) } ?: CanvasGlyphBackend
-        val frame = state.glyphFrame.apply {
+        val frame = state.frames.acquire().apply {
             this.time = time
             origin = row.start
             opacity = alpha
@@ -83,14 +81,17 @@ internal fun DrawScope.drawPreparedRow(
             canvas.saveLayer(bounds, state.layerPaint)
         }
         try {
+            val backend = if (debug || !useBatch || layers == null) CanvasGlyphBackend else
+                frame.batch?.takeIf { it.supports(canvas) } ?: CanvasGlyphBackend
             var flat = row.unitStart
+            var combinedIndex = 0
             if (drawOriginal) for (runIndex in row.runs.indices) {
                 val run = row.runs[runIndex]
                 for (groupIndex in run.groups.indices) {
                     val group = run.groups[groupIndex]
                     val groupUnitStart = flat
                     flat += group.units.size
-                    val cachedGroup = layers?.runs?.get(runIndex)?.get(groupIndex)
+                    val combined = layers?.combined?.get(combinedIndex++)
                     val staticText = group.staticText
                     if (
                         !debug &&
@@ -101,8 +102,8 @@ internal fun DrawScope.drawPreparedRow(
                                 time >= group.effectsEnd ||
                                 (!group.awesome && group.commonSource))
                     ) {
-                        if (cachedGroup?.combinedGlyph != null) {
-                            backend.glyph(this, cachedGroup.combinedGlyph, frame)
+                        if (combined != null) {
+                            backend.glyph(this, combined, frame)
                         } else {
                             backend.flush(this, frame)
                             val lift = if (row.animated && group.effects.lift) group.units.first().lift(time) else 0f
@@ -124,7 +125,8 @@ internal fun DrawScope.drawPreparedRow(
                         val unit = group.units[unitIndex]
                         val slot = groupUnitStart + unitIndex
                         if (blend != null && !blend.visible(slot)) continue
-                        val cached = cachedGroup?.units?.get(unitIndex)
+                        val localIndex = slot - row.unitStart
+                        val cached = layers?.glyphs?.get(localIndex)
                         val shadowIndex =
                             when {
                                 !group.effects.glow || (cached != null && glows == null) -> 0
@@ -137,15 +139,15 @@ internal fun DrawScope.drawPreparedRow(
                             }
                         val unitAlpha = blend?.alpha(slot) ?: 1f
                         if (cached != null) {
-                            val glow = if (shadowIndex > 0) glows?.glow(runIndex, groupIndex, unitIndex) else null
+                            val glow = if (shadowIndex > 0) glows?.glow(localIndex) else null
                             if (glow != null) {
-                                backend.flush(this, frame)
-                                withGlyphTransform(cached.glyph, frame) {
-                                    drawUnitGlow(cached.text, glow, shadowIndex, alpha * unitAlpha, paints)
+                                backend.beforeGlow(this, cached, frame)
+                                withGlyphTransform(cached, frame) {
+                                    drawUnitGlow(cached.tile, glow, shadowIndex, alpha * unitAlpha, paints)
                                 }
                             }
-                            backend.glyph(this, cached.glyph, frame)
-                            if (debug) withGlyphTransform(cached.glyph, frame) {
+                            backend.glyph(this, cached, frame)
+                            if (debug) withGlyphTransform(cached, frame) {
                                 drawRect(Color.Green, size = Size(unit.width, unit.text.height), style = paints.debugStroke)
                             }
                             continue
@@ -180,15 +182,15 @@ internal fun DrawScope.drawPreparedRow(
             }
             // Phonetics stay anchored below their source group. The row-level sweep mask below
             // still reveals them with playback progress, while text lift/scale effects do not.
+            var phoneticStart = 0
             if (drawPhonetics) for (runIndex in row.runs.indices) {
                 val run = row.runs[runIndex]
                 for (groupIndex in run.groups.indices) {
                     val group = run.groups[groupIndex]
-                    val cachedGroup = layers?.runs?.get(runIndex)?.get(groupIndex)
                     for (unitIndex in group.phoneticIndices) {
                         val unit = group.units[unitIndex]
                         val layout = unit.phonetic ?: continue
-                        val cached = cachedGroup?.units?.get(unitIndex)?.phonetic
+                        val cached = layers?.phonetics?.get(phoneticStart + unitIndex)
                         if (cached != null) {
                             backend.glyph(this, cached, frame)
                         } else {
@@ -197,6 +199,7 @@ internal fun DrawScope.drawPreparedRow(
                             translate(position.x, position.y) { drawText(layout, phoneticColor) }
                         }
                     }
+                    phoneticStart += group.units.size
                 }
             }
             backend.flush(this, frame)
@@ -213,6 +216,7 @@ internal fun DrawScope.drawPreparedRow(
                 }
             }
         } finally {
+            state.frames.release(frame)
             if (masked) canvas.restore()
         }
     }

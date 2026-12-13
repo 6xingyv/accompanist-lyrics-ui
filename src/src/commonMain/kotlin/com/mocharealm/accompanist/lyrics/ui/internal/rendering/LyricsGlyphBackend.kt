@@ -7,6 +7,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import com.mocharealm.accompanist.lyrics.ui.internal.diagnostics.traceLyrics
 import com.mocharealm.accompanist.lyrics.ui.preparation.PreparedGroup
 import com.mocharealm.accompanist.lyrics.ui.preparation.PreparedTextUnit
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.roundToInt
 
 /** One immutable atlas page, shared by the drawImageRect and textured triangle paths. */
@@ -26,12 +28,12 @@ internal class GlyphQuad(
     rowTop: Float = 0f,
     animated: Boolean = false,
 ) {
-    val pivot = group?.pivot ?: Offset.Zero
+    val pivot get() = group?.pivot ?: Offset.Zero
     val revealPivot = if (unit == null) position else
         Offset(position.x + unit.width / 2f, position.y - rowTop + unit.text.height / 2f)
     val liftUnit = if (animated && group?.effects?.lift == true) unit ?: group.units.first() else null
     val swellStart = unit?.animationStart ?: 0f
-    val swellDuration = group?.animationDuration ?: 1f
+    val swellDuration get() = group?.animationDuration ?: 1f
     val swellAmplitude = if (unit != null && animated && group?.effects?.scale == true) 0.1f * group.intensity else 0f
 
     fun lift(time: Int) = liftUnit?.lift(time) ?: 0f
@@ -44,10 +46,31 @@ internal fun glyphProgress(time: Int, start: Float, duration: Float): Float =
 
 internal interface LyricsGlyphBackend {
     fun glyph(scope: DrawScope, quad: GlyphQuad, frame: GlyphFrame)
+    fun beforeGlow(scope: DrawScope, quad: GlyphQuad, frame: GlyphFrame) = flush(scope, frame)
     fun flush(scope: DrawScope, frame: GlyphFrame)
 }
 
+@OptIn(ExperimentalAtomicApi::class)
+internal class GlyphFramePool {
+    private val idle = AtomicReference<GlyphFrame?>(null)
+
+    fun acquire(): GlyphFrame = idle.exchange(null) ?: GlyphFrame()
+
+    fun release(frame: GlyphFrame) {
+        frame.blend = null
+        frame.resetBatch()
+        idle.compareAndSet(null, frame)
+    }
+}
+
 internal class GlyphFrame {
+    private val backend = lazy { createGlyphBatch() }
+    val batch by backend
+    fun resetBatch() {
+        if (backend.isInitialized()) batch?.reset()
+    }
+
+    val tilePaint by lazy { Paint().apply { filterQuality = FilterQuality.Low } }
     var time = 0
     var origin = 0
     var opacity = 1f
@@ -59,7 +82,7 @@ internal object CanvasGlyphBackend : LyricsGlyphBackend {
     override fun glyph(scope: DrawScope, quad: GlyphQuad, frame: GlyphFrame) = with(scope) {
         val opacity = frame.opacity * (frame.blend?.alpha(quad.slot) ?: 1f)
         withGlyphTransform(quad, frame) {
-            with(quad.tile) { draw(opacity, frame.paints) }
+            with(quad.tile) { draw(opacity, frame.paints, frame.tilePaint) }
         }
     }
 
@@ -115,8 +138,8 @@ internal class GlyphVertices(val capacity: Int) {
         val pivotX = quad.revealPivot.x + dx
         val pivotY = quad.revealPivot.y + lift
         // Canvas applies the reveal transform outside the group transform.
-        val left = pivotX + (quad.pivot.x + (quad.position.x + dx - tile.padding - quad.pivot.x) * scale - pivotX) * reveal
-        val top = pivotY + (quad.pivot.y + (quad.position.y + lift - tile.padding - quad.pivot.y) * scale - pivotY) * reveal
+        val left = pivotX + (quad.pivot.x + (quad.position.x + dx + tile.destination.x - quad.pivot.x) * scale - pivotX) * reveal
+        val top = pivotY + (quad.pivot.y + (quad.position.y + lift + tile.destination.y - quad.pivot.y) * scale - pivotY) * reveal
         val right = left + tile.dimensions.width * scale * reveal
         val bottom = top + tile.dimensions.height * scale * reveal
         writeRect(positions, i * 8, left, top, right, bottom)
@@ -138,7 +161,6 @@ internal class GlyphVertices(val capacity: Int) {
     }
 }
 
-/** Batches only consecutive glyphs of a page. A separate draw (such as glow) is a batch boundary. */
 internal abstract class GlyphBatch : LyricsGlyphBackend {
     private val pending = arrayOfNulls<GlyphQuad>(128)
     private val buffers = arrayOfNulls<GlyphVertices>(8)
@@ -146,6 +168,25 @@ internal abstract class GlyphBatch : LyricsGlyphBackend {
     private var count = 0
 
     abstract fun supports(canvas: Canvas): Boolean
+
+    fun reset() {
+        pending.fill(null, 0, count)
+        count = 0
+        paint.shader = null
+    }
+
+    override fun beforeGlow(scope: DrawScope, quad: GlyphQuad, frame: GlyphFrame) {
+        if (count == 0) return
+        if (frame.blend != null || quad.swellAmplitude != 0f) return flush(scope, frame)
+        val left = quad.position.x + quad.tile.destination.x - GlowOutset - 1
+        val right = left + quad.tile.dimensions.width + 2 * (GlowOutset + 1)
+        for (index in 0 until count) {
+            val previous = pending[index]!!
+            val start = previous.position.x + previous.tile.destination.x
+            if (previous.swellAmplitude != 0f || (start < right && start + previous.tile.dimensions.width > left))
+                return flush(scope, frame)
+        }
+    }
 
     override fun glyph(scope: DrawScope, quad: GlyphQuad, frame: GlyphFrame) {
         if (!quad.tile.batchable) {
@@ -166,6 +207,7 @@ internal abstract class GlyphBatch : LyricsGlyphBackend {
             paint.colorFilter = if (tile.tintable) frame.paints.glyphTint else null
             drawBatch(scope.drawContext.canvas, pending, count, frame, paint)
         } finally {
+            pending.fill(null, 0, count)
             count = 0
         }
     }

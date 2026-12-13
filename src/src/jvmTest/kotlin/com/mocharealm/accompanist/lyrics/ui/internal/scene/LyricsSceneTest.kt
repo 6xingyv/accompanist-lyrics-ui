@@ -108,8 +108,8 @@ class LyricsSceneTest {
             val redRaster = red.resources.raster(line)
             assertNotSame(whiteRaster, redRaster, "Custom profiles receive the actual raster color")
             assertEquals(Color.Red, redRaster.bakedColor)
-            val whiteMask = whiteRaster.rows.single().runs.last().single().units.first().text
-            val redMask = redRaster.rows.single().runs.last().single().units.first().text
+            val whiteMask = whiteRaster.rows.single().glyphs.last().tile
+            val redMask = redRaster.rows.single().glyphs.last().tile
             assertTrue(whiteMask.tintable)
             assertSame(whiteMask, redMask, "A mixed line reuses its ordinary glyph tiles")
             assertEquals(count, preparations.get(), "Color must not shape text again")

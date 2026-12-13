@@ -4,11 +4,13 @@ import androidx.compose.ui.graphics.*
 import com.mocharealm.accompanist.lyrics.ui.preparation.PreparedRow
 
 /** Mutable draw cursor and reusable paints belong to one rendering host. */
-internal class RowRenderState(private val row: PreparedRow) {
+internal class RowRenderState(
+    private val row: PreparedRow,
+    internal val frames: GlyphFramePool = GlyphFramePool(),
+) {
     internal var sweepCursor = 0
     internal var previousTime = Int.MIN_VALUE
     internal val layerPaint = Paint()
-    internal val glyphFrame = GlyphFrame()
     internal val mask: Brush =
         Brush.horizontalGradient(
             if (row.rtl) listOf(Color.White.copy(alpha = FocusedRowUnlitAlpha), Color.White)

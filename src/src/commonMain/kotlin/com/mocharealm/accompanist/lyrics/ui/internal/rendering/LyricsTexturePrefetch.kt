@@ -40,16 +40,15 @@ internal fun LyricsTexturePrefetch(
             }
             .collectLatest { visible ->
                 val pages = linkedSetOf<ImageBitmap>()
-                for (line in visible) {
-                    pages.addAll(resources.prepareRaster(line).pages)
-                }
-                requested.retainAll(pages)
-                for (page in pages) if (page !in requested) {
-                    // Schedule at most one page per frame. prepareToDraw is a platform hint,
-                    // not a guarantee of residency; actual upload timing is checked in trace.
-                    withFrameNanos {}
-                    traceLyrics("Lyrics.prefetchTexture") { page.prepareToDraw() }
-                    requested.add(page)
+                try {
+                    for (line in visible) for (page in resources.prefetchRaster(line).pages) {
+                        if (!pages.add(page) || page in requested) continue
+                        withFrameNanos {}
+                        traceLyrics("Lyrics.prefetchTexture") { page.prepareToDraw() }
+                        requested.add(page)
+                    }
+                } finally {
+                    requested.retainAll(pages)
                 }
             }
     }

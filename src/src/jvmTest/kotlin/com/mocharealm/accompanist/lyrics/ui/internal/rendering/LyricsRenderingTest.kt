@@ -44,6 +44,148 @@ import com.mocharealm.accompanist.lyrics.ui.internal.test.*
 
 class LyricsRenderingTest {
     @Test
+    fun liftUsesScaledFontAndOriginalSyllableDurationAcrossDrawPaths() {
+        val density = Density(2f, 1.25f)
+        val scaled = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr)
+        val textStyle = TextStyle(fontSize = 24.sp)
+        for (duration in listOf(250, 2400)) {
+            val line = prepareLyricsLine(
+                source("Sing", 1000, 1000 + duration), DefaultLyricsProfiles, scaled,
+                textStyle, textStyle, style, 600f, 2f, true, translationStyle = style,
+            )
+            val row = line.rows.single()
+            val raster = prepareLineRaster(line, Color.White, density, LayoutDirection.Ltr).rows.single()
+            val end = 1000 + maxOf(1000, duration)
+            assertEquals(end, row.end)
+            assertEquals(end, row.windows.last().end)
+            for (quad in raster.glyphs + raster.combined.filterNotNull()) {
+                assertEquals(3f, quad.lift(999), 0.001f)
+                assertEquals(0.75f, quad.lift((1000 + end) / 2), 0.001f)
+                assertEquals(0f, quad.lift(end))
+            }
+        }
+    }
+
+    @Test
+    fun compactAtlasRetainsInkAndExcludesGlowMargins() {
+        val line = prepare(source("Åÿ", 0, 3000))
+        val row = line.rows.single()
+        val layers = prepareLineRaster(line, Color.White, Density(1f), LayoutDirection.Ltr).rows.single()
+        assertTrue(layers.hasGlow)
+        val combined = assertNotNull(layers.combined.single())
+        assertTrue(combined.tile.dimensions.height < row.height + 4)
+        fun render(cached: PreparedRowLayers?): IntArray {
+            val image = ImageBitmap(200, 120)
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), Size(200f, 120f)) {
+                translate(32f, 32f) {
+                    drawPreparedRow(row, Int.MAX_VALUE, RowRenderState(row), Color.White,
+                        RowPaints(Color.White), false, cached, useBatch = false)
+                }
+            }
+            return IntArray(200 * 120).also { image.readPixels(it) }
+        }
+        val expected = render(null)
+        assertTrue(expected.any { it != 0 })
+        assertContentEquals(expected, render(layers))
+    }
+
+    @Test
+    fun sharedPagesAreChargedOnceAndReleasedAfterLastReference() {
+        val first = prepare(source("Same", 0, 300))
+        val second = prepare(source("Same", 500, 800))
+        val other = prepare(source("Other", 900, 1200))
+        val density = Density(1f)
+        val direction = LayoutDirection.Ltr
+        val budget = prepareLineRaster(first, Color.White, density, direction).pages.sumOf {
+            it.width.toLong() * it.height * 4
+        }
+        val resources = LyricsRenderResources(
+            PreparedLyrics(listOf(first, second, other)), Color.White, density, direction, maxCachedBytes = budget,
+        )
+        val original = resources.raster(first)
+        val duplicate = resources.raster(second)
+        assertSame(original.pages.single(), duplicate.pages.single())
+        assertEquals(budget, resources.cachedBytes)
+        assertSame(original, resources.rasterState(first).value)
+        resources.retain(other)
+        val retained = resources.raster(other)
+        assertNull(resources.rasterState(first).value)
+        assertNull(resources.rasterState(second).value)
+        assertEquals(retained.pages.sumOf { it.width.toLong() * it.height * 4 }, resources.cachedBytes)
+        resources.release(other)
+        assertTrue(resources.cachedBytes <= budget)
+    }
+
+    @Test
+    fun queuedVisibleWorkPrecedesPrefetchAndCancellationReleasesPriority() = runBlocking {
+        val scheduler = RasterScheduler()
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val running = launch {
+            scheduler.prefetchRow {
+                entered.complete(Unit)
+                resume.await()
+            }
+        }
+        entered.await()
+        val order = mutableListOf<String>()
+        val pending = launch { scheduler.prefetchRow { order.add("prefetch") } }
+        yield()
+        yield()
+        val cancelled = launch(start = CoroutineStart.UNDISPATCHED) { scheduler.visible { error("cancelled") } }
+        cancelled.cancelAndJoin()
+        val visible = launch(start = CoroutineStart.UNDISPATCHED) { scheduler.visible { order.add("visible") } }
+        resume.complete(Unit)
+        withTimeout(5000) { joinAll(running, pending, visible) }
+        assertEquals(listOf("visible", "prefetch"), order)
+    }
+
+    @Test
+    fun onlyDisjointGlowCanPassPendingGlyphs() {
+        val line = prepare(source("我", 0, 3000))
+        val row = prepareLineRaster(line, Color.White, Density(1f), LayoutDirection.Ltr).rows.single()
+        val glyph = row.glyphs.single()
+        val far = GlyphQuad(glyph.tile, glyph.position + androidx.compose.ui.geometry.Offset(200f, 0f))
+        val counts = mutableListOf<Int>()
+        val backend = object : GlyphBatch() {
+            override fun supports(canvas: Canvas) = true
+            override fun drawVertices(canvas: Canvas, vertices: GlyphVertices, count: Int, hasVertexColors: Boolean, paint: Paint) {
+                counts.add(count)
+            }
+        }
+        val frame = GlyphFrame().apply { paints = RowPaints(Color.White) }
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(ImageBitmap(300, 100)), Size(300f, 100f)) {
+            backend.glyph(this, glyph, frame)
+            backend.beforeGlow(this, far, frame)
+            assertTrue(counts.isEmpty())
+            backend.glyph(this, far, frame)
+            backend.beforeGlow(this, glyph, frame)
+            assertEquals(listOf(2), counts)
+            backend.glyph(this, glyph, frame)
+            backend.reset()
+            backend.flush(this, frame)
+            assertEquals(listOf(2), counts)
+        }
+    }
+
+    @Test
+    fun vertexWorkspaceIsExclusiveAndReusedAcrossRows() {
+        val line = prepare(source("Sing another line"), 110f)
+        val resources = LyricsRenderResources(PreparedLyrics(listOf(line)), Color.White, Density(1f), LayoutDirection.Ltr)
+        assertTrue(line.rows.size > 1)
+        val first = resources.row(line.rows.first()).frames
+        val next = resources.row(line.rows.last()).frames
+        val frame = first.acquire()
+        val nested = next.acquire()
+        assertNotSame(frame.batch, nested.batch)
+        first.release(frame)
+        val reused = next.acquire()
+        assertSame(frame.batch, reused.batch)
+        next.release(nested)
+        next.release(reused)
+    }
+
+    @Test
     fun rasterCacheSurvivesConcurrentPreparationAndViewportRelease() = runBlocking {
         val lines = List(40) { prepare(source("cache line $it", 0, 1000)) }
         val resources = LyricsRenderResources(PreparedLyrics(lines), Color.White, Density(1f), LayoutDirection.Ltr)
@@ -107,9 +249,8 @@ class LyricsRenderingTest {
     fun singleDrawableGroupsShareTheirCombinedRaster() {
         val line = prepare(source("我", 0, 10000))
         val raster = prepareLineRaster(line, Color.White, Density(1f), LayoutDirection.Ltr)
-        for (row in raster.rows) for (run in row.runs) for (group in run) {
-            assertEquals(1, group.units.size)
-            assertSame(group.combined, group.units.single().text)
+        for (row in raster.rows) {
+            assertSame(row.combined.single(), row.glyphs.single())
         }
     }
 
@@ -179,12 +320,12 @@ class LyricsRenderingTest {
         }
         assertEquals(0.5f, strongest, 0.01f)
         val layers = raster.rows.single()
-        val units = layers.runs.single().single().units
+        val units = layers.glyphs
         assertTrue(units.size > 1)
         assertEquals(1, layers.pageCount)
         for (unit in units) {
-            assertTrue(unit.glow)
-            assertSame(units.first().text.image, unit.text.image)
+            assertTrue(unit.group!!.effects.glow)
+            assertSame(units.first().tile.image, unit.tile.image)
         }
         val paints = RowPaints(Color.White)
         assertNotEquals(paints.blurEffects[1], paints.blurEffects[64])

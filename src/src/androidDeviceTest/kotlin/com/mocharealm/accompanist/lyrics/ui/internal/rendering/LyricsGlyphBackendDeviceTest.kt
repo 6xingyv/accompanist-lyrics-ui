@@ -82,9 +82,9 @@ class LyricsGlyphBackendDeviceTest {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
         val line = sample()
         val raster = prepareLineRaster(line, tint, density, direction)
-        val glyphs = raster.rows.flatMap { row -> row.runs.flatMap { run -> run.flatMap { group ->
-            group.units.flatMap { listOfNotNull(it.glyph, it.phonetic) }
-        } } }
+        val glyphs = raster.rows.flatMap { row -> row.glyphs.flatMapIndexed { index, glyph ->
+            listOfNotNull(glyph, row.phonetics?.get(index))
+        } }
         assertTrue(glyphs.any { it.swellAmplitude > 0f && it.liftUnit != null })
         val paints = RowPaints(tint)
         val count = glyphs.maxOf { it.slot } + 1
