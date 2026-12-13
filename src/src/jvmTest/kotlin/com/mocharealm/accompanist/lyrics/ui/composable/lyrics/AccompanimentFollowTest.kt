@@ -25,6 +25,7 @@ import com.mocharealm.accompanist.lyrics.ui.composable.list.LyricsScrollChain
 import com.mocharealm.accompanist.lyrics.ui.internal.layout.LyricsLazyColumn
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(InternalComposeUiApi::class)
@@ -98,6 +99,25 @@ class AccompanimentFollowTest {
                 largestFollowingTopStep < 3.0,
                 "Breathing height must not kick later rows into a speed jump: $largestFollowingTopStep px/frame",
             )
+            fun settle() {
+                var remaining = 600
+                while (state.chain.active && remaining-- > 0) frame()
+                assertFalse(state.chain.active)
+            }
+            settle()
+            val expandedTop = state.heights.top(2) + state.chain.offset(2)
+            assertEquals(240.0, expandedTop)
+
+            time.intValue = 9_780
+            repeat(14) {
+                time.intValue += 16
+                frame()
+            }
+            assertEquals(100, state.heights.height(1))
+            val collapsingTop = state.heights.top(2) + state.chain.offset(2)
+            assertTrue(collapsingTop > 200.0 && collapsingTop < expandedTop)
+            settle()
+            for (index in 2..7) assertEquals(0f, state.chain.offset(index))
         } finally {
             scene.close()
             recomposer.close()

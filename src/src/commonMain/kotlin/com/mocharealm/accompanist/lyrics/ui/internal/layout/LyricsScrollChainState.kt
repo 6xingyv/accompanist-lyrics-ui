@@ -113,12 +113,14 @@ internal class LyricsScrollChainState {
 
     /** Apply one measured content-height change to every following retained item exactly once. */
     fun applyContentShift(afterIndex: Int, delta: Double) {
-        if (delta == 0.0) return
-        for (index in maxOf(first, afterIndex + 1) until end) {
+        val start = maxOf(first, afterIndex + 1)
+        if (settings == null || delta == 0.0 || start >= end) return
+        for (index in start until end) {
             positions[index] += delta
             if (layoutTops[index].isFinite()) layoutTops[index] += delta
             offsets[index].floatValue = (base - positions[index]).toFloat()
         }
+        active = true
         traceState(LyricsSpringTraceEvent.CONTENT_SHIFT, eventIndex = afterIndex, eventValue = delta)
     }
 

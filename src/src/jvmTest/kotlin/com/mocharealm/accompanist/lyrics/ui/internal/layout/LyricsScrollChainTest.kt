@@ -9,6 +9,21 @@ import kotlin.test.*
 
 class LyricsScrollChainTest {
     @Test
+    fun contentShiftSkipsDisabledSpringsAndEmptyTrailingRanges() {
+        val chain = LyricsScrollChainState()
+        chain.configure(4, null, 0.0, 600)
+        chain.retain(0, 4)
+        chain.applyContentShift(1, -40.0)
+        assertFalse(chain.active)
+        assertEquals(0f, chain.offset(2))
+
+        chain.configure(4, LyricsScrollChain(), 0.0, 600)
+        chain.retain(0, 2)
+        chain.applyContentShift(1, -40.0)
+        assertFalse(chain.active)
+    }
+
+    @Test
     fun focusHandoffsPreserveScreenVelocityInBothDirections() {
         val chain = LyricsScrollChainState()
         chain.configure(10, LyricsScrollChain(), 0.0, 900)
