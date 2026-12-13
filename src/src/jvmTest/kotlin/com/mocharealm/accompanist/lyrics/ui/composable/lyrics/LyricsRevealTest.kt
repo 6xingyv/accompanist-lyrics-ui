@@ -23,6 +23,49 @@ import kotlin.test.*
 @OptIn(InternalComposeUiApi::class)
 class LyricsRevealTest {
     @Test
+    fun revealRemeasuresOnlyWhenRoundedHeightChanges() {
+        val dispatcher = TestSceneDispatcher()
+        val recomposer = FrameRecomposer(dispatcher)
+        val scene = CanvasLayersComposeScene(recomposer, size = IntSize(100, 100))
+        val canvas = Canvas(ImageBitmap(100, 100))
+        var visible by mutableStateOf(true)
+        var measures = 0
+        var lastHeight = -1
+        var nanos = 0L
+        fun frame() {
+            dispatcher.runCurrent()
+            Snapshot.sendApplyNotifications()
+            nanos += 16_666_667
+            recomposer.performFrame(nanos)
+            scene.measureAndLayout()
+            scene.draw(canvas)
+        }
+        try {
+            scene.setContent {
+                Column(Modifier.layout { measurable, constraints ->
+                    val child = measurable.measure(constraints.copy(minHeight = 0))
+                    measures++
+                    lastHeight = child.height
+                    layout(child.width, child.height) { child.place(0, 0) }
+                }) {
+                    LyricsReveal(visible, keepContent = true) { Spacer(Modifier.size(3.dp)) }
+                }
+            }
+            repeat(4) { frame() }
+            assertEquals(3, lastHeight)
+            measures = 0
+            visible = false
+            repeat(90) { frame() }
+            assertEquals(0, lastHeight)
+            assertTrue(measures in 3..6, "Expected at most one remeasure per pixel plus transition setup, got $measures")
+        } finally {
+            scene.close()
+            recomposer.close()
+            dispatcher.runCurrent()
+        }
+    }
+
+    @Test
     fun shrinkingItemKeepsPixelsOutsideLayoutForEveryRevealOrigin() {
         for (origin in
             listOf(TransformOrigin.Center, TransformOrigin(0f, 0f), TransformOrigin(1f, 1f))) {

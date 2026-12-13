@@ -50,18 +50,26 @@ internal fun LyricsReveal(
     // Retain the fixed-size content until this same progress has completely settled.
     // Height and effects share one spring, including interrupted/reversed transitions.
     if (keepContent || visibility.currentState || visibility.targetState) {
-        Box(
+        val modifier = remember(progress, origin, blur, shouldDraw) {
+            var measuredHeight = -1
+            var minimumHeight = -1
+            lateinit var revealedHeight: State<Int>
             Modifier.layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints.copy(minHeight = 0))
-                    val height =
-                        constraints.constrainHeight(
-                            (placeable.height * progress.value.coerceIn(0f, 1f)).roundToInt()
-                        )
+                    val childConstraints = if (constraints.minHeight == 0) constraints else constraints.copy(minHeight = 0)
+                    val placeable = measurable.measure(childConstraints)
+                    if (measuredHeight != placeable.height || minimumHeight != constraints.minHeight) {
+                        val fullHeight = placeable.height
+                        measuredHeight = fullHeight
+                        minimumHeight = constraints.minHeight
+                        revealedHeight = derivedStateOf(structuralEqualityPolicy()) {
+                            constraints.constrainHeight((fullHeight * progress.value.coerceIn(0f, 1f)).roundToInt())
+                        }
+                    }
+                    val height = revealedHeight.value
                     val offset = ((height - placeable.height) * origin.pivotFractionY).roundToInt()
-                    val visualLines = mutableMapOf<AlignmentLine, Int>(
-                        LyricsVisualTop to offset,
-                        LyricsVisualBottom to placeable.height + offset,
-                    )
+                    val visualLines = HashMap<AlignmentLine, Int>(3)
+                    visualLines[LyricsVisualTop] = offset
+                    visualLines[LyricsVisualBottom] = placeable.height + offset
                     layout(
                         placeable.width,
                         height,
@@ -76,7 +84,7 @@ internal fun LyricsReveal(
                             if (it == AlignmentLine.Unspecified) placeable.height
                             else maxOf(placeable.height, it)
                         }
-                        val hidden = progress.value <= 0f
+                        val hidden = !shouldDraw.value
                         visualLines[LyricsVisualTop] = if (hidden) 0 else top + offset
                         visualLines[LyricsVisualBottom] = if (hidden) 0 else bottom + offset
                         placeable.place(0, offset)
@@ -91,8 +99,7 @@ internal fun LyricsReveal(
                     renderEffect = if (value > 0f) blur[revealBlurIndex(value)] else null
                 }
                 .drawWithContent { if (shouldDraw.value) drawContent() }
-        ) {
-            content()
         }
+        Box(modifier) { content() }
     }
 }
